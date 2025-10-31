@@ -9,7 +9,7 @@
 
 work_dir: output/amalgkit/mpharaonis/work
 log_dir: output/amalgkit/mpharaonis/logs
-threads: 6
+threads: 8
 
 
 auto_install_amalgkit: true
@@ -17,14 +17,7 @@ auto_install_amalgkit: true
 
 # Pre-selection filtering rules
 filters:
-  require_tissue: true
-  # Additional filters for high-quality data
-  platform: Illumina
-  strategy: RNA-Seq
-  min_read_length: 50
-  min_spots: 10000000    # 10M spots minimum
-  max_spots: 400000000    # 400M spots maximum
-  library_layout: PAIRED
+  require_tissue: false  # Changed to false to get all RNA-seq samples, not just those with tissue metadata
 
 
 # Species configuration
@@ -86,10 +79,21 @@ steps:
   select: {}
   getfastq:
     out_dir: output/amalgkit/mpharaonis/fastq
+    threads: 8
+    # Cloud acceleration via individual mirrors
+    aws: yes
+    gcp: yes
+    ncbi: yes
+    # pfd: yes         # DISABLED: parallel-fastq-dump failing, use fasterq-dump
   quant:
     # If a Salmon/Kallisto index is available, set it; otherwise genome_dir is injected from genome step
     out_dir: output/amalgkit/mpharaonis/quant
-    threads: 6
+    threads: 8
+    redo: no
+    # Delete SRA/FASTQ files after quantification to save space
+    keep_fastq: no
+    # Build kallisto index if not present
+    build_index: yes
   merge:
     out: output/amalgkit/mpharaonis/merged/merged_abundance.tsv
     out_dir: output/amalgkit/mpharaonis/merged
