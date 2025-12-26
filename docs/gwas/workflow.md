@@ -1,20 +1,167 @@
-# GWAS Workflow Guide
+# GWAS Workflow Orchestration
 
-Step-by-step guide to running a GWAS workflow.
+## Overview
 
-## Workflow Overview
+The GWAS module provides comprehensive workflow orchestration for genome-wide association studies, from variant data acquisition to statistical analysis and visualization. Workflows are built on the `BaseWorkflowOrchestrator` foundation with standardized configuration and error handling.
 
-The GWAS workflow executes the following steps in order:
+## Architecture
 
-1. **Configuration Loading** - Load and validate configuration file
-2. **Genome Preparation** - Download reference genome if needed
-3. **Variant Acquisition** - Obtain variant data (VCF files, download, or calling)
-4. **Quality Control** - Apply QC filters (MAF, missingness, HWE)
-5. **Population Structure** - Compute PCA and kinship matrix
-6. **Association Testing** - Run association tests for each variant
-7. **Multiple Testing Correction** - Apply correction methods
-8. **Visualization** - Generate Manhattan plots, Q-Q plots
-9. **Results Export** - Write results tables and summary reports
+```mermaid
+flowchart TB
+    subgraph "GWAS Orchestration"
+        CLI[CLI Interface<br/>metainformant gwas] --> Scripts[Script Orchestrators<br/>scripts/gwas/run_*.py]
+        Scripts --> Workflow[execute_gwas_workflow<br/>gwas.workflow]
+        Workflow --> Steps[Step Functions<br/>gwas.*]
+    end
+
+    subgraph "Workflow Components"
+        Config[GWASWorkflowConfig<br/>Configuration]
+        Download[Data Acquisition<br/>gwas.download]
+        Quality[Quality Control<br/>gwas.quality]
+        Assoc[Association Testing<br/>gwas.association]
+        Viz[Visualization<br/>gwas.visualization]
+    end
+
+    Workflow --> Config
+    Workflow --> Download
+    Workflow --> Quality
+    Workflow --> Assoc
+    Workflow --> Viz
+```
+
+## Workflow Types
+
+### Complete GWAS Workflow
+
+The main workflow orchestrates all GWAS steps from data acquisition to results:
+
+```python
+from metainformant.gwas.workflow import execute_gwas_workflow, GWASWorkflowConfig
+
+# Configure workflow
+config = GWASWorkflowConfig(
+    work_dir=Path("output/gwas/study"),
+    variants={"vcf_files": ["data/variants/cohort.vcf.gz"]},
+    phenotypes={"file": "data/phenotypes/traits.tsv"},
+    threads=8
+)
+
+# Execute complete workflow
+results = execute_gwas_workflow(config)
+
+if results["status"] == "completed":
+    print(f"GWAS completed in {results['duration_seconds']:.1f}s")
+    print(f"Analyzed {len(results['steps'])} steps")
+else:
+    print(f"GWAS failed: {results['errors']}")
+```
+
+### Convenience Functions
+
+Simple function-based workflows for common operations:
+
+```python
+from metainformant.gwas.workflow import run_gwas_analysis
+
+# Simple GWAS analysis
+results = run_gwas_analysis(
+    vcf_path="data/variants/cohort.vcf.gz",
+    phenotype_path="data/phenotypes/traits.tsv",
+    output_dir="output/gwas/simple",
+    threads=4
+)
+```
+
+## Configuration
+
+### GWASWorkflowConfig
+
+Complete configuration for GWAS workflows:
+
+```python
+@dataclass
+class GWASWorkflowConfig:
+    """Configuration for GWAS workflow execution."""
+
+    work_dir: Path                          # Base working directory
+    threads: int = 8                        # Number of threads
+    log_dir: Path | None = None            # Optional log directory
+
+    # Data sources
+    genome: dict[str, Any] | None = None    # Reference genome config
+    variants: dict[str, Any] = field(default_factory=dict)
+    samples: dict[str, Any] = field(default_factory=dict)
+    phenotypes: dict[str, Any] = field(default_factory=dict)
+
+    # Analysis parameters
+    qc: dict[str, Any] = field(default_factory=dict)
+    structure: dict[str, Any] = field(default_factory=dict)
+    association: dict[str, Any] = field(default_factory=dict)
+    correction: dict[str, Any] = field(default_factory=dict)
+
+    # Output configuration
+    output: dict[str, Any] = field(default_factory=dict)
+```
+
+### Config Loading
+
+Load configuration from YAML files with environment variable overrides:
+
+```python
+from metainformant.gwas.config import load_gwas_config
+
+# Load from YAML with GWAS_ environment overrides
+config = load_gwas_config("config/gwas/gwas_study.yaml")
+```
+
+## Workflow Steps
+
+The complete GWAS workflow consists of 10 orchestrated steps:
+
+| Step | Function | Purpose |
+|------|----------|---------|
+| **config_validation** | Validate configuration | Check all required parameters |
+| **genome_prep** | `download_reference_genome` | Download/setup reference genome |
+| **variant_acquisition** | `download_variant_data` | Acquire variant data (VCF/download/calling) |
+| **quality_control** | `apply_qc_filters` | Apply QC filters (MAF, missingness, HWE) |
+| **population_structure** | `estimate_population_structure` | Compute PCA and kinship matrix |
+| **phenotype_loading** | Load phenotype data | Parse and validate phenotype files |
+| **association_testing** | `run_gwas` | Execute association tests |
+| **multiple_testing** | Apply corrections | Bonferroni, FDR, genomic control |
+| **visualization** | Generate plots | Manhattan, Q-Q, regional plots |
+| **results_export** | Export results | Write tables and summary reports |
+
+### Step Execution Pattern
+
+Each step follows the standardized pattern:
+
+```python
+def run_quality_control(config: dict, **kwargs) -> dict[str, Any]:
+    """Execute quality control step.
+
+    Args:
+        config: Step configuration
+        **kwargs: Additional parameters
+
+    Returns:
+        Standardized result dictionary
+    """
+    try:
+        # Step logic here
+        qc_results = apply_qc_filters(variants, config)
+
+        return {
+            "status": "completed",
+            "output": {"filtered_variants": len(qc_results)},
+            "metadata": {"filters_applied": list(config.keys())}
+        }
+    except Exception as e:
+        return {
+            "status": "failed",
+            "errors": [str(e)],
+            "output": {}
+        }
+```
 
 ## Prerequisites
 

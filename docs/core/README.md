@@ -1,6 +1,6 @@
 # Core Utilities Documentation
 
-This directory contains comprehensive documentation for METAINFORMANT's core infrastructure and shared utilities.
+This directory contains documentation for METAINFORMANT's core infrastructure and shared utilities.
 
 ## Overview
 
@@ -19,18 +19,54 @@ The core module provides essential utilities used across all METAINFORMANT domai
 - [db](db.md): PostgreSQL client initialization
 
 ```mermaid
-graph LR
-  subgraph Core
-    A[config] --> B[io]
-    A --> C[logging]
-    B --> D[cache]
-    B --> E[db]
-    F[parallel]
-    G[hash]
-    H[text]
-    I[paths]
-  end
-  Core -->|used by| DNA & RNA & Simulation & Math & Viz
+graph TD
+    subgraph "Configuration Management"
+        CONFIG[config.py<br/>YAML/TOML parsing<br/>Env overrides<br/>Validation]
+        SYMBOLS[symbols.py<br/>Function discovery<br/>AST parsing<br/>Signature extraction]
+        DISCOVERY[discovery.py<br/>Config discovery<br/>Workflow mapping<br/>Module integration]
+    end
+
+    subgraph "I/O & Data"
+        IO[io.py<br/>JSON/CSV/Parquet<br/>Gzip handling<br/>Atomic writes]
+        CACHE[cache.py<br/>TTL caching<br/>Thread safety<br/>JSON storage]
+        DB[db.py<br/>PostgreSQL<br/>Connection pooling<br/>Query execution]
+    end
+
+    subgraph "System Utilities"
+        PATHS[paths.py<br/>Path resolution<br/>Security validation<br/>Containment checks]
+        TEXT[text.py<br/>Text processing<br/>Normalization<br/>Encoding]
+        HASH[hash.py<br/>SHA-256<br/>File integrity<br/>Content hashing]
+    end
+
+    subgraph "Execution & Control"
+        LOGGING[logging.py<br/>Structured logging<br/>Context support<br/>Multiple outputs]
+        PARALLEL[parallel.py<br/>Thread pools<br/>Map operations<br/>Resource management]
+        WORKFLOW[workflow.py<br/>Config-based workflows<br/>Step orchestration<br/>Error handling]
+    end
+
+    CONFIG --> IO
+    CONFIG --> SYMBOLS
+    SYMBOLS --> DISCOVERY
+    IO --> CACHE
+    IO --> DB
+    PATHS --> IO
+    TEXT --> IO
+    HASH --> CACHE
+    LOGGING --> WORKFLOW
+    PARALLEL --> WORKFLOW
+
+    CONFIG -->|Configuration| DNA[DNA Module]
+    IO -->|I/O Operations| RNA[RNA Module]
+    LOGGING -->|Logging| GWAS[GWAS Module]
+    PARALLEL -->|Parallel Processing| MATH[Math Module]
+    PATHS -->|Path Management| VIZ[Visualization]
+    CACHE -->|Caching| ML[ML Module]
+
+    classDef core fill:#e1f5fe,stroke:#01579b,stroke-width:2px
+    classDef domain fill:#f3e5f5,stroke:#4a148c,stroke-width:2px
+
+    class CONFIG,SYMBOLS,DISCOVERY,IO,CACHE,DB,PATHS,TEXT,HASH,LOGGING,PARALLEL,WORKFLOW core
+    class DNA,RNA,GWAS,MATH,VIZ,ML domain
 ```
 
 ## Conventions
@@ -55,7 +91,7 @@ graph LR
 ## Related Source Code
 
 - See `src/metainformant/core/` for implementation details
-- See `tests/test_core_*.py` for comprehensive test coverage
+- See `tests/test_core_*.py` for test coverage
 - See `src/metainformant/core/README.md` for module-specific documentation
 
 ## Usage Examples

@@ -2,6 +2,51 @@
 
 **Master Index** - Complete documentation for METAINFORMANT's RNA analysis capabilities.
 
+## Overview
+
+The RNA domain provides RNA-seq analysis workflows, integrating with external tools like Amalgkit for transcriptomic analysis.
+
+### RNA-seq Analysis Workflow
+
+```mermaid
+graph TD
+    A[Raw Reads<br/>FASTQ files] --> B[Quality Control<br/>FastQC, quality metrics]
+    B --> C[Trimming<br/>Adapter removal, quality filtering]
+
+    C --> D[Genome Preparation<br/>Reference indexing]
+    D --> E[Read Mapping<br/>STAR, HISAT2 alignment]
+
+    E --> F[Quantification<br/>FeatureCounts, HTSeq]
+    F --> G[Transcript Assembly<br/>StringTie, Cufflinks]
+
+    G --> H[Quality Assessment<br/>MultiQC reports]
+    H --> I[Differential Expression<br/>DESeq2, edgeR]
+
+    I --> J[Functional Analysis<br/>GO enrichment, pathway analysis]
+    J --> K[Visualization<br/>Heatmaps, volcano plots]
+
+    L[Configuration<br/>YAML templates] --> M[Workflow Planning<br/>Step orchestration]
+    M --> N[Parallel Execution<br/>Resource management]
+
+    O[Amalgkit Integration] --> P[CLI Wrapper<br/>Command execution]
+    P --> Q[Result Parsing<br/>Standardized outputs]
+
+    R[External Tools<br/>STAR, DESeq2] -.-> S[Tool Detection<br/>PATH validation]
+    S --> T[Error Handling<br/>Retry logic]
+
+    classDef input fill:#e8f5e8,stroke:#2e7d32,stroke-width:2px
+    classDef process fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
+    classDef analysis fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
+    classDef output fill:#fce4ec,stroke:#c2185b,stroke-width:2px
+    classDef config fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
+
+    class A,L input
+    class B,C,D,E,F,G,P,T process
+    class I,J analysis
+    class H,K,Q output
+    class M,N,O,R,S config
+```
+
 ## Quick Start
 
 Choose your path:
@@ -72,7 +117,7 @@ Choose your path:
 
 ### Workflow Execution
 
-The RNA module provides a complete workflow system for transcriptomic analysis:
+The RNA module provides a workflow system for transcriptomic analysis:
 
 1. **Planning**: Use `plan_workflow()` to generate step sequence
 2. **Execution**: Use `execute_workflow()` to run complete pipelines

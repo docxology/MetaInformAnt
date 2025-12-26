@@ -6,6 +6,45 @@ This directory contains documentation for METAINFORMANT's DNA analysis capabilit
 
 The DNA domain provides tools for sequence analysis, alignment, phylogenetics, population genetics, and genomic data integration.
 
+### DNA Analysis Workflow
+
+```mermaid
+graph TD
+    A[Input Sequences<br/>FASTA/FASTQ] --> B[Sequence Validation<br/>validate_dna_sequence]
+    B --> C[Basic Analysis<br/>gc_content, kmer_counts]
+
+    C --> D[Alignment<br/>Global/Local MSA]
+    C --> E[Composition<br/>GC skew, motifs]
+
+    D --> F[Phylogenetics<br/>Neighbor Joining<br/>UPGMA trees]
+    E --> G[Population Genetics<br/>π, Tajima's D, Fst]
+
+    F --> H[Visualization<br/>Tree plots, networks]
+    G --> I[Statistical Analysis<br/>Neutrality tests]
+
+    H --> J[Integration<br/>RNA, Protein, GWAS]
+    I --> J
+
+    K[NCBI Data] --> L[Genome Download<br/>fetch_genome]
+    L --> A
+
+    M[Variant Data<br/>VCF files] --> N[Variant Analysis<br/>parse_vcf, effect prediction]
+    N --> G
+
+    O[Quality Control<br/>FASTQ metrics] --> P[Filtering<br/>quality_filter]
+    P --> A
+
+    classDef input fill:#e8f5e8,stroke:#2e7d32,stroke-width:2px
+    classDef process fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
+    classDef analysis fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
+    classDef output fill:#fce4ec,stroke:#c2185b,stroke-width:2px
+
+    class A,K,M,O input
+    class B,C,D,E,L,N,P process
+    class F,G,I analysis
+    class H,J output
+```
+
 ## Documentation Files
 
 ### Core DNA Analysis

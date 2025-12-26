@@ -41,7 +41,7 @@ uv run pytest -q
 uv run metainformant --help
 
 # Comprehensive verification (includes FAT filesystem checks)
-bash scripts/package/verify_uv_setup.sh
+bash scripts/package/verify.sh --mode setup
 ```
 
 Directories policy

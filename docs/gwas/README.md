@@ -4,7 +4,45 @@ Comprehensive end-to-end GWAS pipeline for identifying genetic variants associat
 
 ## Overview
 
-The GWAS module provides a complete workflow for genome-wide association studies, from variant data acquisition through quality control, population structure analysis, association testing, multiple testing correction, and visualization.
+The GWAS module provides a workflow for genome-wide association studies, from variant data acquisition through quality control, population structure analysis, association testing, multiple testing correction, and visualization.
+
+### GWAS Analysis Pipeline
+
+```mermaid
+graph TD
+    A[Input Data<br/>VCF + Phenotypes] --> B[Data Acquisition<br/>Download variants<br/>Reference genomes]
+    B --> C[Quality Control<br/>MAF filtering<br/>Missing data<br/>HWE testing]
+
+    C --> D[Population Structure<br/>PCA analysis<br/>Kinship matrix]
+    D --> E[Association Testing<br/>Linear/Logistic regression<br/>Covariate adjustment]
+
+    E --> F[Multiple Testing<br/>Bonferroni correction<br/>FDR control<br/>Genomic control]
+    F --> G[Results Visualization<br/>Manhattan plots<br/>Q-Q plots<br/>Regional plots]
+
+    H[Configuration<br/>YAML templates] --> I[Workflow Execution<br/>Parallel processing]
+    I --> J[Results Output<br/>Statistics tables<br/>Visualizations]
+
+    K[Variant Calling<br/>bcftools, GATK] -.-> L[Integration<br/>BAM/CRAM input]
+    L --> B
+
+    M[Statistical Models<br/>Linear, Logistic<br/>Mixed models] --> N[Model Selection<br/>Based on trait type]
+    N --> E
+
+    O[External Tools] -.-> P[Tool Validation<br/>PATH checking<br/>Version compatibility]
+    P --> I
+
+    classDef input fill:#e8f5e8,stroke:#2e7d32,stroke-width:2px
+    classDef process fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
+    classDef analysis fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
+    classDef output fill:#fce4ec,stroke:#c2185b,stroke-width:2px
+    classDef config fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
+
+    class A,H input
+    class B,C,D,E,F,K,L process
+    class G,M,N analysis
+    class J output
+    class I,O,P config
+```
 
 ## Features
 

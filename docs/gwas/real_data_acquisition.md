@@ -227,7 +227,7 @@ result = download_sra_run(
 
 ```bash
 # Use the provided download script
-python3 scripts/download_real_honeybee_variants.py
+python3 scripts/download_honeybee_variants.py
 ```
 
 ---

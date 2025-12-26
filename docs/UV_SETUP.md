@@ -242,7 +242,7 @@ bash scripts/package/test.sh --mode fast integration
 
 ### Verification Script
 
-**`scripts/package/verify_uv_setup.sh`** - Verify setup:
+**`scripts/package/verify.sh --mode setup`** - Verify setup:
 
 ```bash
 bash scripts/package/verify.sh --mode setup

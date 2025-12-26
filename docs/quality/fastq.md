@@ -1,6 +1,6 @@
 # FASTQ Quality Analysis
 
-The FASTQ quality analysis module provides comprehensive quality assessment for high-throughput sequencing data, offering FastQC-like functionality with enhanced performance and integration.
+The FASTQ quality analysis module provides quality assessment for high-throughput sequencing data, offering FastQC-like functionality with performance and integration.
 
 ## Main Analysis Function
 

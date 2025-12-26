@@ -249,7 +249,7 @@ Visualization (NEW):
    - Skip options for each step
    - Dependency checking
 
-2. ✅ `download_real_honeybee_variants.py` (8.2 KB, 269 lines)
+2. ✅ `download_honeybee_variants.py` (8.2 KB, 269 lines)
    - Real data acquisition guide
    - Key BioProject listings
    - SRA Toolkit instructions
