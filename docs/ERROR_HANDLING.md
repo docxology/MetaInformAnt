@@ -8,7 +8,7 @@ This document defines the comprehensive error handling policy for the METAINFORM
 
 ```mermaid
 graph TD
-    A[Error Conditions] --> B{Error Type}
+    AerrorConditions[Error Conditions] --> B{Error Type}
 
     B -->|Input Validation| C[ValueError]
     B -->|Dependency Issues| D[ImportError]
@@ -18,15 +18,15 @@ graph TD
     B -->|Network Problems| H[ConnectionError]
     B -->|Configuration Errors| I[ConfigurationError]
 
-    C --> J[Parameter Validation]
-    D --> K[Optional Dependencies]
-    E --> L[Development Placeholders]
-    F --> M[Operational Failures]
-    G --> N[Path Resolution]
-    H --> O[Network Operations]
-    I --> P[Config Management]
+    C --> JparameterValidation[Parameter Validation]
+    D --> KoptionalDependencies[Optional Dependencies]
+    E --> LdevelopmentPlaceholders[Development Placeholders]
+    F --> MoperationalFailures[Operational Failures]
+    G --> NpathResolution[Path Resolution]
+    H --> OnetworkOperations[Network Operations]
+    I --> PconfigManagement[Config Management]
 
-    J --> Q[Error Response]
+    J --> QerrorResponse[Error Response]
     K --> Q
     L --> Q
     M --> Q
@@ -34,22 +34,19 @@ graph TD
     O --> Q
     P --> Q
 
-    style A fill:#e1f5fe,stroke:#01579b,stroke-width:2px
-    style J fill:#fff3e0,stroke:#e65100,stroke-width:2px
-    style Q fill:#e8f5e8,stroke:#1b5e20,stroke-width:2px
 
     subgraph "Error Categories"
-        R[Data Errors] -.-> C
-        S[System Errors] -.-> F
-        T[Configuration Errors] -.-> I
-        U[Dependency Errors] -.-> D
+        RdataErrors[Data Errors] -.-> C
+        SsystemErrors[System Errors] -.-> F
+        TconfigurationErrors[Configuration Errors] -.-> I
+        UdependencyErrors[Dependency Errors] -.-> D
     end
 
     subgraph "Response Strategies"
-        V[Immediate Failure] -.-> Q
-        W[Graceful Degradation] -.-> Q
-        X[User Guidance] -.-> Q
-        Y[Recovery Options] -.-> Q
+        VimmediateFailure[Immediate Failure] -.-> Q
+        WgracefulDegradation[Graceful Degradation] -.-> Q
+        XuserGuidance[User Guidance] -.-> Q
+        YrecoveryOptions[Recovery Options] -.-> Q
     end
 ```
 
@@ -57,52 +54,49 @@ graph TD
 
 ```mermaid
 graph TD
-    A[Error Occurrence] --> B[Error Capture]
-    B --> C[Context Preservation]
+    AerrorOccurrence[Error Occurrence] --> BerrorCapture[Error Capture]
+    B --> CcontextPreservation[Context Preservation]
 
     C --> D{Error Severity}
-    D -->|Critical| E[Immediate Termination]
-    D -->|Recoverable| F[Recovery Attempt]
-    D -->|Warning| G[Continue with Warning]
+    D -->|Critical| EimmediateTermination[Immediate Termination]
+    D -->|Recoverable| FrecoveryAttempt[Recovery Attempt]
+    D -->|Warning| GcontinueWithWarning[Continue with Warning]
 
-    E --> H[Clean Shutdown]
+    E --> HcleanShutdown[Clean Shutdown]
     F --> I{Recovery Possible?}
-    G --> J[Log Warning]
+    G --> JlogWarning[Log Warning]
 
-    I -->|Yes| K[Error Recovery]
-    I -->|No| L[Graceful Degradation]
+    I -->|Yes| KerrorRecovery[Error Recovery]
+    I -->|No| LgracefulDegradation[Graceful Degradation]
 
-    K --> M[Resume Operation]
-    L --> N[Reduced Functionality]
+    K --> MresumeOperation[Resume Operation]
+    L --> NreducedFunctionality[Reduced Functionality]
 
-    H --> O[Error Reporting]
+    H --> OerrorReporting[Error Reporting]
     M --> O
     N --> O
     J --> O
 
-    style A fill:#e1f5fe,stroke:#01579b,stroke-width:2px
-    style F fill:#fff3e0,stroke:#e65100,stroke-width:2px
-    style O fill:#e8f5e8,stroke:#1b5e20,stroke-width:2px
 
     subgraph "Error Context"
-        P[Stack Trace] -.-> C
-        Q[Input Parameters] -.-> C
-        R[System State] -.-> C
-        S[Environment Info] -.-> C
+        PstackTrace[Stack Trace] -.-> C
+        QinputParameters[Input Parameters] -.-> C
+        RsystemState[System State] -.-> C
+        SenvironmentInfo[Environment Info] -.-> C
     end
 
     subgraph "Recovery Mechanisms"
-        T[Retry Logic] -.-> K
-        U[Fallback Methods] -.-> K
-        V[Default Values] -.-> L
-        W[Partial Results] -.-> L
+        TretryLogic[Retry Logic] -.-> K
+        UfallbackMethods[Fallback Methods] -.-> K
+        VdefaultValues[Default Values] -.-> L
+        WpartialResults[Partial Results] -.-> L
     end
 
     subgraph "Reporting Channels"
-        X[Console Output] -.-> O
-        Y[Log Files] -.-> O
-        Z[Error Files] -.-> O
-        AA[User Notifications] -.-> O
+        XconsoleOutput[Console Output] -.-> O
+        YlogFiles[Log Files] -.-> O
+        ZerrorFiles[Error Files] -.-> O
+        AAuserNotifications[User Notifications] -.-> O
     end
 ```
 
@@ -110,30 +104,27 @@ graph TD
 
 ```mermaid
 graph TD
-    A[Error Generation] --> B[Message Construction]
-    B --> C[Context Inclusion]
+    AerrorGeneration[Error Generation] --> BmessageConstruction[Message Construction]
+    B --> CcontextInclusion[Context Inclusion]
 
-    C --> D[Format Standardization]
-    D --> E[Clarity Check]
+    C --> DformatStandardization[Format Standardization]
+    D --> EclarityCheck[Clarity Check]
 
     E --> F{Message Quality}
-    F -->|Clear| G[Error Raising]
-    F -->|Unclear| H[Message Refinement]
+    F -->|Clear| GerrorRaising[Error Raising]
+    F -->|Unclear| HmessageRefinement[Message Refinement]
 
     H --> B
 
-    G --> I[User Presentation]
-    I --> J[Helpful Guidance]
+    G --> IuserPresentation[User Presentation]
+    I --> JhelpfulGuidance[Helpful Guidance]
 
-    style A fill:#e1f5fe,stroke:#01579b,stroke-width:2px
-    style D fill:#fff3e0,stroke:#e65100,stroke-width:2px
-    style J fill:#e8f5e8,stroke:#1b5e20,stroke-width:2px
 
     subgraph "Message Components"
-        K[Error Type] -.-> B
-        L[Parameter Name] -.-> B
-        M[Expected Value] -.-> B
-        N[Actual Value] -.-> B
+        KerrorType[Error Type] -.-> B
+        LparameterName[Parameter Name] -.-> B
+        MexpectedValue[Expected Value] -.-> B
+        NactualValue[Actual Value] -.-> B
         O[Suggestion] -.-> B
     end
 
@@ -145,9 +136,9 @@ graph TD
     end
 
     subgraph "Presentation Formats"
-        T[Console Messages] -.-> I
-        U[Log Entries] -.-> I
-        V[Exception Details] -.-> I
+        TconsoleMessages[Console Messages] -.-> I
+        UlogEntries[Log Entries] -.-> I
+        VexceptionDetails[Exception Details] -.-> I
         W[Documentation] -.-> J
     end
 ```
@@ -156,58 +147,55 @@ graph TD
 
 ```mermaid
 graph TD
-    A[Input Processing] --> B[Pre-validation]
-    B --> C[Type Checking]
+    AinputProcessing[Input Processing] --> B[Pre-validation]
+    B --> CtypeChecking[Type Checking]
 
     C --> D{Validation Result}
-    D -->|Pass| E[Processing Continue]
-    D -->|Fail| F[Error Generation]
+    D -->|Pass| EprocessingContinue[Processing Continue]
+    D -->|Fail| FerrorGeneration[Error Generation]
 
-    F --> G[Error Classification]
-    G --> H[Message Construction]
+    F --> GerrorClassification[Error Classification]
+    G --> HmessageConstruction[Message Construction]
 
-    H --> I[Exception Raising]
-    I --> J[Error Propagation]
+    H --> IexceptionRaising[Exception Raising]
+    I --> JerrorPropagation[Error Propagation]
 
     E --> K[Post-validation]
-    K --> L[Result Verification]
+    K --> LresultVerification[Result Verification]
 
     L --> M{Processing Success}
-    M -->|Yes| N[Successful Completion]
-    M -->|No| O[Error Handling]
+    M -->|Yes| NsuccessfulCompletion[Successful Completion]
+    M -->|No| OerrorHandling[Error Handling]
 
-    O --> P[Recovery Logic]
+    O --> PrecoveryLogic[Recovery Logic]
     P --> Q{Re-attempt Possible?}
 
-    Q -->|Yes| R[Retry Operation]
-    Q -->|No| S[Final Error]
+    Q -->|Yes| RretryOperation[Retry Operation]
+    Q -->|No| SfinalError[Final Error]
 
     R --> A
-    S --> T[Error Reporting]
+    S --> TerrorReporting[Error Reporting]
 
-    style A fill:#e1f5fe,stroke:#01579b,stroke-width:2px
-    style E fill:#fff3e0,stroke:#e65100,stroke-width:2px
-    style N fill:#e8f5e8,stroke:#1b5e20,stroke-width:2px
 
     subgraph "Validation Layers"
-        U[Input Sanitization] -.-> B
-        V[Parameter Validation] -.-> C
-        W[Business Logic] -.-> K
-        X[Output Verification] -.-> L
+        UinputSanitization[Input Sanitization] -.-> B
+        VparameterValidation[Parameter Validation] -.-> C
+        WbusinessLogic[Business Logic] -.-> K
+        XoutputVerification[Output Verification] -.-> L
     end
 
     subgraph "Error Prevention"
-        Y[Type Hints] -.-> B
-        Z[Input Sanitization] -.-> B
-        AA[Parameter Bounds] -.-> C
-        BB[Data Integrity] -.-> K
+        YtypeHints[Type Hints] -.-> B
+        ZinputSanitization[Input Sanitization] -.-> B
+        AAparameterBounds[Parameter Bounds] -.-> C
+        BBdataIntegrity[Data Integrity] -.-> K
     end
 
     subgraph "Recovery Strategies"
-        CC[Input Correction] -.-> P
-        DD[Alternative Methods] -.-> P
-        EE[Default Values] -.-> P
-        FF[Partial Results] -.-> P
+        CCinputCorrection[Input Correction] -.-> P
+        DDalternativeMethods[Alternative Methods] -.-> P
+        EEdefaultValues[Default Values] -.-> P
+        FFpartialResults[Partial Results] -.-> P
     end
 ```
 
@@ -271,7 +259,7 @@ raise ValueError(f"Sequence cannot be empty for correlation calculation")
 # Good
 raise ImportError(
     "scipy is required for fisher_exact_test(). "
-    "Install with: pip install metainformant[scientific] or pip install scipy"
+    "Install with: uv pip install metainformant[scientific] or uv pip install scipy"
 )
 
 # Good
@@ -311,7 +299,7 @@ def statistical_function(data):
     if not SCIPY_AVAILABLE:
         raise ImportError(
             "scipy required for statistical functions. "
-            "Install with: pip install scipy"
+            "Install with: uv pip install scipy"
         )
     # Use scipy functionality
 ```

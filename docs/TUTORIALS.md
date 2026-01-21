@@ -639,7 +639,7 @@ print("(Note: First calculations of each n are cached for reuse)")
 
 **Import Errors**: Ensure METAINFORMANT is properly installed with all dependencies:
 ```bash
-pip install metainformant[scientific,ml,networks]
+uv pip install metainformant[scientific,ml,networks]
 ```
 
 **Memory Issues**: For large datasets, use chunked processing or increase system memory.
@@ -649,10 +649,10 @@ pip install metainformant[scientific,ml,networks]
 **File Format Issues**: Check documentation for supported formats and conversion tools.
 
 ### Documentation Resources
-- **[API Reference](api.md)**: Complete function documentation
-- **[Module Guides](modules/)**: Domain-specific usage guides
-- **[Troubleshooting](troubleshooting.md)**: Common issues and solutions
-- **[Examples](../examples/)**: Additional code examples
+- **[Documentation Index](index.md)**: Entry point for all user documentation
+- **[Documentation Guide](DOCUMENTATION_GUIDE.md)**: Navigation and conventions
+- **[FAQ](FAQ.md)**: Common issues and solutions
+- **[Examples](../examples/README.md)**: Example code and usage patterns
 
 ---
 

@@ -443,8 +443,10 @@ RUN apt-get update && apt-get install -y \
     zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Install METAINFORMANT
-RUN pip install metainformant[scientific,ml]
+# Install uv, then install METAINFORMANT
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh
+ENV PATH="/root/.local/bin:${PATH}"
+RUN uv pip install metainformant[scientific,ml]
 
 # Set working directory
 WORKDIR /workspace
@@ -494,7 +496,8 @@ results = run_config_based_workflow(workflow)
 
 ```python
 # Install in notebook
-!pip install metainformant[scientific]
+!curl -LsSf https://astral.sh/uv/install.sh | sh
+!uv pip install metainformant[scientific]
 
 # Use in cells
 import metainformant as mi

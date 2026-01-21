@@ -12,24 +12,24 @@ Choose the right alignment algorithm based on your sequence data and analysis go
 
 | Method | Best For | Advantages | Limitations | Performance |
 |--------|----------|------------|-------------|-------------|
-| **Global Alignment**<br/>(Needleman-Wunsch) | Similar sequences,<br/>full-length alignment | Finds optimal alignment<br/>of entire sequences | Poor with dissimilar<br/>sequences | O(n×m) time |
-| **Local Alignment**<br/>(Smith-Waterman) | Subsequence similarity,<br/>database searching | Finds best matching<br/>subsequences | May miss global<br/>similarity | O(n×m) time |
-| **Semi-global** | Sequences with different<br/>lengths, one complete | Handles terminal gaps<br/>appropriately | Limited use cases | O(n×m) time |
+| **Global Alignment**_(Needleman-Wunsch) | Similar sequences,_full-length alignment | Finds optimal alignment_of entire sequences | Poor with dissimilar_sequences | O(n×m) time |
+| **Local Alignment**_(Smith-Waterman) | Subsequence similarity,_database searching | Finds best matching_subsequences | May miss global_similarity | O(n×m) time |
+| **Semi-global** | Sequences with different_lengths, one complete | Handles terminal gaps_appropriately | Limited use cases | O(n×m) time |
 
 #### Decision Tree
 
 ```mermaid
 graph TD
-    A[Sequence Alignment Needed] --> B{Sequence Lengths?}
+    AsequenceAlignmentNeeded[Sequence Alignment Needed] --> B{Sequence Lengths?}
     B -->|Similar| C{Full vs Partial Match?}
-    B -->|Different| D[Semi-global Alignment]
+    B -->|Different| Dsemi-globalAlignment[Semi-global Alignment]
 
-    C -->|Full sequence| E[Global Alignment<br/>Needleman-Wunsch]
-    C -->|Local regions| F[Local Alignment<br/>Smith-Waterman]
+    C -->|Full sequence| EglobalAlignmentNeedleman-wunsch[Global Alignment_Needleman-Wunsch]
+    C -->|Local regions| FlocalAlignmentSmith-waterman[Local Alignment_Smith-Waterman]
 
-    E --> G[metainformant.dna.alignment.global_align]
-    F --> H[metainformant.dna.alignment.local_align]
-    D --> I[metainformant.dna.alignment.semi_global_align]
+    E --> Gmetainformant.dna.alignment.globalAlign[metainformant.dna.alignment.global_align]
+    F --> Hmetainformant.dna.alignment.localAlign[metainformant.dna.alignment.local_align]
+    D --> Imetainformant.dna.alignment.semiGlobalAlign[metainformant.dna.alignment.semi_global_align]
 ```
 
 #### Example Usage
@@ -120,19 +120,19 @@ Choose appropriate distance metrics for different data types.
 
 ```mermaid
 graph TD
-    A[Choose Distance Method] --> B{Data Type?}
+    AchooseDistanceMethod[Choose Distance Method] --> B{Data Type?}
     B -->|DNA/RNA sequences| C{Evolutionary model?}
-    B -->|Equal length| D[Hamming Distance]
-    B -->|Any strings| E[Levenshtein Distance]
+    B -->|Equal length| DhammingDistance[Hamming Distance]
+    B -->|Any strings| ElevenshteinDistance[Levenshtein Distance]
 
     C -->|Simple| F[Jukes-Cantor]
-    C -->|Transitions ≠ Transversions| G[Kimura 2-parameter]
+    C -->|Transitions ≠ Transversions| Gkimura2-parameter[Kimura 2-parameter]
     C -->|Complex model| H[Tamura-Nei]
 
-    D --> I[metainformant.dna.distances.hamming_distance]
-    E --> J[metainformant.text.levenshtein_distance]
-    F --> K[metainformant.dna.distances.jukes_cantor_distance]
-    G --> L[metainformant.dna.distances.kimura_2p_distance]
+    D --> Imetainformant.dna.distances.hammingDistance[metainformant.dna.distances.hamming_distance]
+    E --> Jmetainformant.text.levenshteinDistance[metainformant.text.levenshtein_distance]
+    F --> Kmetainformant.dna.distances.jukesCantorDistance[metainformant.dna.distances.jukes_cantor_distance]
+    G --> Lmetainformant.dna.distances.kimura2pDistance[metainformant.dna.distances.kimura_2p_distance]
 ```
 
 ### 4. Machine Learning Methods
@@ -224,24 +224,24 @@ Compare different approaches to genome-wide association studies.
 
 ```mermaid
 graph TD
-    A[GWAS Analysis] --> B{Trait Type?}
-    B -->|Quantitative| C[Linear Regression]
-    B -->|Binary| D[Logistic Regression]
+    AgwasAnalysis[GWAS Analysis] --> B{Trait Type?}
+    B -->|Quantitative| ClinearRegression[Linear Regression]
+    B -->|Binary| DlogisticRegression[Logistic Regression]
 
     C --> E{Population Structure?}
     D --> E
 
-    E -->|Simple| F[PCA Correction]
-    E -->|Complex| G[Mixed Linear Model]
+    E -->|Simple| FpcaCorrection[PCA Correction]
+    E -->|Complex| GmixedLinearModel[Mixed Linear Model]
 
     F --> H{Multiple Testing?}
     G --> H
 
-    H -->|Stringent| I[Bonferroni Correction]
-    H -->|Balanced| J[FDR Correction]
-    H -->|Adaptive| K[Genomic Control]
+    H -->|Stringent| IbonferroniCorrection[Bonferroni Correction]
+    H -->|Balanced| JfdrCorrection[FDR Correction]
+    H -->|Adaptive| KgenomicControl[Genomic Control]
 
-    I --> L[metainformant.gwas.workflow.run_gwas]
+    I --> Lmetainformant.gwas.workflow.runGwas[metainformant.gwas.workflow.run_gwas]
     J --> L
     K --> L
 ```
@@ -376,36 +376,36 @@ Compare approaches for combining multiple biological data types.
 
 ```mermaid
 graph TD
-    A[Analysis Needed] --> B{Data Size?}
-    B -->|Small < 1000| C[Use exact methods]
-    B -->|Medium 1000-10000| D[Use efficient approximations]
-    B -->|Large > 10000| E[Use sampling/scaling methods]
+    AanalysisNeeded[Analysis Needed] --> B{Data Size?}
+    B -->|Small < 1000| CuseExactMethods[Use exact methods]
+    B -->|Medium 1000-10000| DuseEfficientApproximations[Use efficient approximations]
+    B -->|Large > 10000| EuseSampling/scalingMethods[Use sampling/scaling methods]
 
-    C --> F[metainformant.core.parallel disabled]
-    D --> G[metainformant.core.parallel enabled]
-    E --> H[Use distributed processing]
+    C --> Fmetainformant.core.parallelDisabled[metainformant.core.parallel disabled]
+    D --> Gmetainformant.core.parallelEnabled[metainformant.core.parallel enabled]
+    E --> HuseDistributedProcessing[Use distributed processing]
 
-    F --> I[Standard implementations]
-    G --> J[Vectorized NumPy implementations]
-    H --> K[Chunked/streaming processing]
+    F --> IstandardImplementations[Standard implementations]
+    G --> JvectorizedNumpyImplementations[Vectorized NumPy implementations]
+    H --> Kchunked/streamingProcessing[Chunked/streaming processing]
 ```
 
 ### Accuracy vs Speed Trade-off
 
 ```mermaid
 graph TD
-    A[Choose Method] --> B{Accuracy Priority?}
-    B -->|High accuracy| C[Exact methods]
-    B -->|Balanced| D[Approximation methods]
-    B -->|High speed| E[Heuristic methods]
+    AchooseMethod[Choose Method] --> B{Accuracy Priority?}
+    B -->|High accuracy| CexactMethods[Exact methods]
+    B -->|Balanced| DapproximationMethods[Approximation methods]
+    B -->|High speed| EheuristicMethods[Heuristic methods]
 
-    C --> F[Examples: Full dynamic programming]
-    D --> G[Examples: MCMC sampling, EM algorithm]
-    E --> H[Examples: Greedy algorithms, heuristics]
+    C --> Fexamples:FullDynamicProgramming[Examples: Full dynamic programming]
+    D --> Gexamples:McmcSampling,EmAlgorithm[Examples: MCMC sampling, EM algorithm]
+    E --> Hexamples:GreedyAlgorithms,Heuristics[Examples: Greedy algorithms, heuristics]
 
-    F --> I[Slower, more accurate]
-    G --> J[Balanced performance]
-    H --> K[Faster, less accurate]
+    F --> Islower,MoreAccurate[Slower, more accurate]
+    G --> JbalancedPerformance[Balanced performance]
+    H --> Kfaster,LessAccurate[Faster, less accurate]
 ```
 
 ## Best Practices
