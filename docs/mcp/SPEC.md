@@ -1,23 +1,51 @@
-# Specification: mcp
+# MCP Module Technical Specification
 
-## Scope
-Documentation for the mcp domain in MetaInformAnt.
+## Module: `metainformant.mcp`
 
-## Architecture
-- **Dependency Level**: Documentation
-- **Component Type**: Infrastructure
-- **Location**: `docs/mcp/`
+**Status:** Minimal (40% complete)
+**Version:** 0.3.0
 
-## Data Structures
-- **Files**:
-  - `README.md`: Overview
-  - `AGENTS.md`: AI Attribution
-  - `SPEC.md`: This file
-  - `*.md`: Topic-specific guides
+## Public API
 
-## Integration
-- **Source**: `src/metainformant/mcp/`
-- **Tests**: `tests/test_mcp_*.py`
+### `server.py` — Entry Point
 
-## Testing Policy
-- **Zero Mock**: All tests must use real implementations. Mocks are strictly prohibited.
+```python
+def main() -> None:
+    """Start MCP server (stdio or SSE transport)."""
+```
+
+**CLI:**
+```bash
+python -m metainformant.mcp.server --transport stdio
+python -m metainformant.mcp.server --transport sse --port 8080
+```
+
+### Tool Registration
+
+```python
+from metainformant.mcp import register_tool
+
+@register_tool(
+    name="amalgkit_status",
+    description="Get RNA pipeline status",
+    input_schema={"type": "object", "properties": {...}}
+)
+def amalgkit_status(species: str) -> dict:
+    ...
+```
+
+## Transport Modes
+
+1. **STDIO** (default): Pipe-based for desktop LLMs
+2. **SSE** (planned): HTTP endpoint for web-based LLMs
+
+## See Also
+
+- [MCP Specification](https://spec.modelcontextprotocol.io)
+- [RNA Module](../rna/amalgkit/)
+
+---
+
+**Changelog**
+
+v0.3.0 (2025-04-15): Initial scaffold, STDIO transport, amalgkit_status tool
