@@ -1,10 +1,5 @@
-# AGENTS.md — `MetaInformAnt/docs/manuscript/`
+# Agent guidance for the MetaInformAnt manuscript
 
-Documentation for the `manuscript` area of METAINFORMANT
-(verified 2026-08-29; contents: MANUSCRIPT_STATUS.md).
+Use the [manuscript guide](README.md) for the methods paper and the [offline reader guide](reader/README.md) for the shorter example. Both exercise local table handling with deterministic synthetic data.
 
-## Rules
-- Docs-only directory — no corresponding `src/metainformant/` module.
-- Keep prose aligned with the current checkout, not aspiration.
-- Cross-link to existing local files only.
-Repo-wide policy: see the repository-root `AGENTS.md`.
+Keep claims aligned with the selected fixtures and validation code. Check relative links and follow the relevant guide when changing an exported section, reference, or figure. The [repository guidance](../../AGENTS.md) also applies.
