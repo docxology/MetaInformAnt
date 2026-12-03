@@ -17,9 +17,9 @@ python -m pytest --noconftest -o addopts= -q \
   tests/core/test_core_io.py::test_jsonl_roundtrip
 ```
 
-The export copies the ordered sources and runs the benchmark. The generated `output/data/` holds all fifteen case tables and `table_contract.json`, which records expected and observed outcomes, valid counts, artifact sizes, and SHA-256 hashes. The chart is written to `output/figures/table_contract.png`.
+The export copies the ordered sources and runs the benchmark. The generated `output/data/` holds all fifteen case tables and `table_contract.json`. The receipt records expected and observed verdicts, the count totals for valid cases, and each TSV’s byte size and SHA-256 digest. The chart is written to `output/figures/table_contract.png`.
 
-In a separate [Template checkout at the verified pin](https://github.com/docxology/template/tree/87704feae0a4490ef7dad9c931d268e8c30273c2) with its Python environment initialized and Pandoc, pandoc-crossref, and LaTeX on PATH, register the export using an unused working alias and run:
+In a separate [Template checkout at the verified pin](https://github.com/docxology/template/tree/87704feae0a4490ef7dad9c931d268e8c30273c2) with its Python environment initialized and Pandoc, pandoc-crossref, and LaTeX on PATH, register the export under an unused `projects/working/MetaInformAnt-methods` alias. This alias matches the export directory’s basename for PDF validation.
 
 ```bash
 unset PYTHONPATH

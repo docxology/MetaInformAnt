@@ -19,7 +19,7 @@ python -m pytest --noconftest -o addopts= -q \
 
 The exporter writes the manuscript sources under `docs/manuscript/` in the new directory, the round-tripped table and its numeric JSON summary under `output/data/`, and the chart under `output/figures/`. It uses only local files. The test selection covers three local storage round trips.
 
-From a separate [Template checkout at the verified pin](https://github.com/docxology/template/tree/87704feae0a4490ef7dad9c931d268e8c30273c2) with its Python environment initialized and Pandoc, pandoc-crossref, and LaTeX on PATH, register the export and run:
+From a separate [Template checkout at the verified pin](https://github.com/docxology/template/tree/87704feae0a4490ef7dad9c931d268e8c30273c2) with its Python environment initialized and Pandoc, pandoc-crossref, and LaTeX on PATH, register the export under an unused `projects/working/MetaInformAnt` alias. This alias matches the export directory’s basename for PDF validation.
 
 ```bash
 unset PYTHONPATH
