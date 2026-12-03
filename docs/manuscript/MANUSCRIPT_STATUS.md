@@ -1,4 +1,6 @@
-# Manuscript status — MetaInformAnt
+# Historical manuscript status for MetaInformAnt
+
+This record predates the [current methods paper](README.md) and the [offline reader](reader/README.md), both maintained in this directory.
 
 **Repo type:** Tool/library ecosystem. `metainformant` is a multi-domain
 ant-science analysis platform (RNA-seq, genomics, eQTL, GWAS, ecology,
@@ -12,16 +14,11 @@ topic files, `projects/` gitlinks/subprojects, `output/`), `docs/index.md`,
 `docs/AGENTS.md`. No `manuscript/` or `docs/manuscript/` directory existed
 before this file.
 
-**Why no publication-target manuscript applies today:** the repository is an
-analysis platform whose deliverables are code, pipelines, configs, and
-generated analyses; it hosts multiple independent subprojects
+**Scope at the time of this record.** The repository’s deliverables were
+code, pipelines, configs, and generated analyses. It hosted independent subprojects
 (`projects/apis_gwas`, `projects/hymenoptera_amalgkit`,
-`projects/drosophila_scrna_2026`) rather than a single narrative research
-output. Per-study manuscripts, if any, belong to those subprojects.
+`projects/drosophila_scrna_2026`) and any manuscripts for those studies belonged to their subprojects.
 
-**What would trigger creating one:** a methods/tool paper describing the
-metainformant platform itself (architecture, guarded-config real-data
-policy, pipeline orchestration), or promotion of one subproject's findings
-into a publication-track manuscript. At that point, add a full `manuscript/`
-tree at the repo top level (config.yaml, section files 00–99,
-references.bib) following the docxology/template standard.
+**Plans at the time.** The record proposed a package-level methods paper or a
+publication-track study from one of the subprojects. The current paper covers a
+subset of the package’s core table and metadata interfaces.

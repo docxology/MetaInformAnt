@@ -1,39 +1,20 @@
-# Specification: docs/manuscript
+# Specification for the MetaInformAnt manuscript
 
 ## Scope
 
-- Documentation for the "manuscript" area of METAINFORMANT: exactly five
-  markdown files — `AGENTS.md`, `MANUSCRIPT_STATUS.md`, `PAI.md`,
-  `README.md`, `SPEC.md` (verified 2026-09-05; no hidden subdirectories).
-- Documents the verified absence of a parent-package manuscript: the repo is
-  an analysis platform whose deliverables are code, pipelines, configs, and
-  generated analyses, so no publication target applies today.
+The [software-methods paper](README.md) and [offline reader](reader/README.md) verify selected local table interfaces using deterministic synthetic fixtures. The [historical status record](MANUSCRIPT_STATUS.md) documents the earlier project context.
 
-## Architecture
+## Source layout
 
-- Docs-only, flat, no code and no build step; no generated artifacts.
-- Governance: sibling `AGENTS.md` rules plus the repository-root `AGENTS.md`.
-- Boundary: per-study manuscripts live in nested subprojects
-  (`projects/apis_gwas`, `projects/hymenoptera_amalgkit`,
-  `projects/drosophila_scrna_2026`) and stay inside those repository
-  boundaries, governed by their own PRs.
+| Document | Ordered sections | Bibliography | Exporter |
+| --- | --- | --- | --- |
+| Methods paper | [config.yaml](config.yaml) | [references.bib](references.bib) | [export_methods.py](export_methods.py) |
+| Offline reader | [reader/config.yaml](reader/config.yaml) | [reader/references.bib](reader/references.bib) | [reader/export.py](reader/export.py) |
 
-## Data Structures
+The methods paper uses seven sections, from the [abstract](00_abstract.md) through [availability and reproducibility](06_availability.md). The offline reader uses two sections and a [tracked TSV fixture](reader/synthetic_counts.tsv).
 
-- No Python modules, no config files, no `references.bib`; prose markdown only.
-- Key artifact `MANUSCRIPT_STATUS.md` is a status ledger with sections:
-  repo type, evidence checked, why no manuscript applies, and trigger
-  conditions — a methods paper for the platform itself, or promotion of one
-  subproject's findings — at which point a full `manuscript/` tree
-  (config.yaml, section files 00-99, references.bib) is created at repo top
-  level following the docxology/template standard.
+## Evidence and validation
 
-## API Definition
+The methods exporter generates fifteen TSVs per run. It checks the three valid tables against their expected records and totals, and checks the twelve negative controls against the expected validation verdicts. The JSON receipt stores those verdicts, the totals for valid cases, and each TSV’s size and SHA-256 digest. The offline reader checks and round-trips its fixture and writes a numeric summary. Both exporters generate a figure from their results.
 
-- No API. Consumers read `MANUSCRIPT_STATUS.md` directly.
-- Cross-references (existing local files only): `docs/index.md`,
-  `docs/CAPABILITY_MATRIX.md`,
-  `docs/reviews/RESEARCH_SOFTWARE_REVIEW_2026-08-13.md`.
-- Checks: covered by repo documentation validation
-  (`scripts/verify_documentation_code.py`, internal-link validation);
-  no dir-local test exists.
+The reproduction guides specify the dependencies, three core I/O tests, and pinned Template commands for PDF, HTML, and validation. Follow the [directory guidance](AGENTS.md) when updating sources or claims.
