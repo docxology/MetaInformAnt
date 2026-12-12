@@ -121,6 +121,11 @@ def test_cli_exit_status_and_named_species(mixed: Path, tmp_path: Path) -> None:
     output = _cli(mixed, "--species", SPECIES)
     assert output.returncode == 3 and not output.stderr
     assert json.loads(output.stdout)["counts"]["unsupported"] == 1
+    problems = _cli(mixed, "--species", SPECIES, "--problems-only")
+    assert problems.returncode == output.returncode
+    report = json.loads(problems.stdout)
+    assert report["counts"] == json.loads(output.stdout)["counts"]
+    assert {record["accession"] for record in report["records"]} == {"SRR102", "SRR105"}
     invalid = _cli(mixed, "--cohort-definition-sha256", "0" * 64)
     assert invalid.returncode == 2 and not invalid.stdout and "differs from the pinned" in invalid.stderr
     supported = _install(tmp_path / "supported", {run: ("ILLUMINA", "MiSeq", "RNA-Seq") for run, _, _ in ROWS})
