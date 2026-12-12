@@ -47,6 +47,7 @@ from typing import Any
 from metainformant.core.utils.hash import sha256_bytes, sha256_file
 from metainformant.rna.engine.acquisition_manifest import load_snapshot
 from metainformant.rna.engine.campaign_lock import CampaignLockBusy, acquire_writer
+from metainformant.rna.engine.cohort_technology import STATUSES, check_technology_metadata
 from metainformant.rna.engine.provenance import (
     REFERENCE_MANIFEST_NAME,
     CohortExpectation,
@@ -679,6 +680,58 @@ def select_cohort_species(cohort: FrozenCohort, requested: Iterable[str] | None)
     return tuple(name for name in cohort.species_names if name in wanted)
 
 
+def audit_cohort_technology(
+    cohort: FrozenCohort,
+    species: Iterable[str] | None = None,
+    *,
+    inactive_tasks: Iterable[tuple[str, str]] = (),
+) -> dict[str, Any]:
+    """Check each selected frozen task's metadata against the Illumina short-read policy.
+
+    Existing exclusions from the verified definition are outside the task set.
+    A caller may explicitly identify already inactive tasks in its selected scope.
+    Their technology observations still appear in the report. Inactivity does not
+    indicate an approved exclusion, and the audit reads no mutable progress state.
+    """
+
+    selected = select_cohort_species(cohort, tuple(species) if species is not None else None)
+    inactive = set(inactive_tasks)
+    for name, accession in sorted(inactive):
+        if name not in selected or cohort.task(name, accession) is None:
+            raise CohortError(f"inactive identity is not a selected frozen task: {name}/{accession}")
+    counts = dict.fromkeys(STATUSES, 0)
+    counts["inactive"] = 0
+    records = []
+    for name in selected:
+        entry = cohort.entry(name)
+        data = _regular_file(cohort.root, entry.metadata_relpath).read_bytes()
+        if sha256_bytes(data) != entry.metadata_sha256:
+            raise CohortError(f"frozen selection table changed before technology audit: {entry.metadata_relpath}")
+        lines = _table_lines(data, entry.metadata_relpath)
+        columns = _split_row(lines[0])
+        if len(set(columns)) != len(columns):
+            raise CohortError(f"frozen selection table repeats a column: {entry.metadata_relpath}")
+        for task in cohort.tasks_for(name):
+            values = dict(zip(columns, _split_row(lines[task.batch_index]), strict=True))
+            fields = check_technology_metadata(values, expected_paired=task.expected_paired)
+            if (name, task.accession) in inactive:
+                status = "inactive"
+            else:
+                status = max((observation["status"] for observation in fields.values()), key=STATUSES.index)
+            counts[status] += 1
+            records.append({"species": name, "accession": task.accession, "status": status, "fields": fields})
+    return {
+        "ok": counts["supported"] + counts["inactive"] == len(records),
+        "policy": "illumina-rna-seq-short-read",
+        "cohort_id": cohort.cohort_id,
+        "definition_sha256": cohort.definition_sha256,
+        "species": selected,
+        "frozen_exclusions": sum(len(cohort.exclusions_for(name)) for name in selected),
+        "counts": counts,
+        "records": records,
+    }
+
+
 @dataclass(frozen=True)
 class ReferenceCheck:
     """Whether a data root's reference for one species is the cohort's index bytes."""
@@ -1058,7 +1111,7 @@ def _read_exclusions_tsv(path: Path) -> list[dict[str, str | None]]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """``python -m metainformant.rna.engine.cohort {define,install,verify,migrate-db}``."""
+    """``python -m metainformant.rna.engine.cohort {define,install,verify,audit-technology,migrate-db}``."""
 
     parser = argparse.ArgumentParser(
         prog="python -m metainformant.rna.engine.cohort", description=__doc__.split("\n")[0]
@@ -1078,6 +1131,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     verify = commands.add_parser("verify", help="Verify a cohort (and optionally configurations)")
     _add_cohort_arguments(verify)
     verify.add_argument("--config-dir", type=Path, help="Also require these YAMLs to match the cohort")
+
+    audit = commands.add_parser(
+        "audit-technology", help="Audit selected frozen tasks for supported short-read metadata"
+    )
+    _add_cohort_arguments(audit)
+    audit.add_argument("--species", action="append", help="Limit to an assigned species; repeat for multiple species")
 
     migrate = commands.add_parser("migrate-db", help="Bind a progress DB to the cohort (adds rows, never deletes)")
     _add_cohort_arguments(migrate)
@@ -1101,6 +1160,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(install_cohort(args.source, args.cohort_dir, cohort_id=args.cohort_id), sort_keys=True))
             return 0
         cohort = _load_from_args(args)
+        if args.command == "audit-technology":
+            report = audit_cohort_technology(cohort, args.species)
+            print(json.dumps(report, sort_keys=True))
+            return 0 if report["ok"] else 3
         if args.command == "verify":
             if args.config_dir is not None:
                 verify_cohort_configs(cohort, args.config_dir)

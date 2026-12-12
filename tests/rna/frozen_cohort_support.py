@@ -39,12 +39,20 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def table_bytes(rows: tuple[tuple[str, int, str], ...] = ROWS) -> bytes:
+def table_bytes(
+    rows: tuple[tuple[str, int, str], ...] = ROWS,
+    *,
+    technology: dict[str, tuple[str, str, str]] | None = None,
+) -> bytes:
     """A frozen selection table: CRLF line endings, no quoting, every row sampled and not excluded."""
 
-    lines = ["\t".join(COLUMNS)]
+    columns = COLUMNS if technology is None else (*COLUMNS, "platform", "instrument", "lib_strategy")
+    lines = ["\t".join(columns)]
     for run, bases, layout in rows:
-        lines.append("\t".join(("Test species", run, str(bases), layout, "yes", "no")))
+        fields = ("Test species", run, str(bases), layout, "yes", "no")
+        if technology is not None:
+            fields += technology.get(run, ("", "", ""))
+        lines.append("\t".join(fields))
     return ("\r\n".join(lines) + "\r\n").encode()
 
 
@@ -64,6 +72,7 @@ def build_frozen_source(
     config_bytes: bytes = CONFIG_BYTES,
     index_bytes: bytes = INDEX_BYTES,
     batch_override: dict[str, int] | None = None,
+    technology: dict[str, tuple[str, str, str]] | None = None,
 ) -> FrozenSource:
     """Write a one-species frozen acquisition snapshot in the layout of a committed cohort source."""
 
@@ -71,7 +80,7 @@ def build_frozen_source(
     index = root / "inputs" / SPECIES / "work" / "index" / INDEX_NAME
     table.parent.mkdir(parents=True)
     index.parent.mkdir(parents=True)
-    table.write_bytes(table_bytes(rows))
+    table.write_bytes(table_bytes(rows, technology=technology))
     index.write_bytes(index_bytes)
     tasks: list[dict[str, object]] = []
     for position, (run, bases, layout) in enumerate(rows, start=1):
