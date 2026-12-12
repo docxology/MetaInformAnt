@@ -27,6 +27,7 @@ from tests.rna.frozen_cohort_support import (
     SPECIES,
     DataRoot,
     build_frozen_source,
+    install_fixture_producer_tools,
     write_species_yaml,
 )
 
@@ -151,7 +152,11 @@ def test_progress_db_bound_to_another_cohort_is_refused(campaign: Campaign) -> N
         campaign.orchestrator()
 
 
-def test_run_all_passes_the_task_table_to_every_sample(campaign: Campaign, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_run_all_passes_the_task_table_to_every_sample(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    campaign = Campaign(tmp_path, monkeypatch, forbid_subprocess=False)
+    monkeypatch.setenv("PATH", str(install_fixture_producer_tools(tmp_path / "tools")), prepend=os.pathsep)
+    monkeypatch.setenv("AMALGKIT_MIN_EXTERNAL_FREE_GB", "0")
+    monkeypatch.setenv("AMALGKIT_MIN_SYSTEM_FREE_GB", "0")
     orchestrator = campaign.orchestrator()
     calls: list[tuple[str, int, object]] = []
 
@@ -159,9 +164,6 @@ def test_run_all_passes_the_task_table_to_every_sample(campaign: Campaign, monke
         calls.append((srr, batch, kwargs.get("metadata_path")))
         return {"quantified": True, "skipped": False, "error": None}
 
-    monkeypatch.setattr(
-        orchestrator_module, "run_campaign_preflight", lambda *_a, **_k: {"data_root": "x", "amalgkit_cli": "x"}
-    )
     monkeypatch.setattr(orchestrator, "process_single_sample", fake_process)
     orchestrator.run_all([CONFIG_NAME], 10_000.0, workers=1, threads=1, discovery_workers=1)
     assert sorted(calls) == [

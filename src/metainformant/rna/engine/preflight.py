@@ -25,6 +25,9 @@ The preflight performs real, minimal probes against the selected environment:
   species, and a species' kallisto index header must carry the recorded
   ``index_version`` (otherwise new outputs would not be comparable with the
   quantified ones).
+- **Frozen index inspection.** Resolve the same Kallisto executable and index
+  paths the producer will use. Digest-check the assigned frozen references
+  and require a bounded, successful load before scheduling any sample.
 - **Free-space floors.** The data root must have at least
   ``AMALGKIT_MIN_EXTERNAL_FREE_GB`` (default 8 GiB) free and the system volume
   ``AMALGKIT_MIN_SYSTEM_FREE_GB`` (default 4 GiB, the producer's own in-run
@@ -49,6 +52,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import stat
 import struct
 import subprocess
@@ -56,10 +60,14 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from metainformant.core.utils.logging import get_logger
 from metainformant.rna.amalgkit.sra_environment import resolve_data_root
+
+if TYPE_CHECKING:
+    from metainformant.rna.engine.cohort import FrozenCohort
+    from metainformant.rna.engine.reference_digest import IndexDigestCache
 
 logger = get_logger(__name__)
 
@@ -70,6 +78,7 @@ DEFAULT_MIN_DATA_ROOT_FREE_GB = 8.0
 DEFAULT_MIN_SYSTEM_FREE_GB = 4.0  # equals the orchestrator's in-run system throttle
 DEFAULT_SYSTEM_ROOT = "/System/Volumes/Data"
 REUSE_DRY_RUN_SEED = 20261112
+FROZEN_INDEX_INSPECT_TIMEOUT_SECONDS = 120
 _KALLISTO_VERSION = re.compile(r"kallisto,?\s+version\s+([0-9][0-9A-Za-z.+-]*)")
 
 
@@ -265,6 +274,111 @@ def kallisto_index_version(index_path: Path) -> int:
     return int(struct.unpack("<Q", header)[0])
 
 
+def inspect_frozen_indexes(
+    kallisto: str,
+    indexes: Mapping[str, tuple[Path, str]],
+    *,
+    timeout: float = FROZEN_INDEX_INSPECT_TIMEOUT_SECONDS,
+    index_digests: IndexDigestCache | None = None,
+) -> dict[str, str]:
+    """Require a healthy load of each index whose bytes match the frozen digest."""
+    from metainformant.rna.engine.reference_digest import IndexDigestCache, file_signature
+    from metainformant.rna.retrieval.ena_downloader import _run_command_in_process_group
+
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("Kallisto inspect timeout must be finite and positive")
+    executable = Path(kallisto).absolute()
+    digests = index_digests if index_digests is not None else IndexDigestCache()
+    try:
+        executable_signature = file_signature(executable)
+        version = installed_kallisto_version(str(executable))
+    except OSError as exc:
+        raise PreflightError(f"Kallisto executable is unavailable: {executable} ({exc})") from exc
+
+    facts = {"kallisto_version": version, "kallisto_inspected": str(len(indexes))}
+    for species, (index, expected_digest) in indexes.items():
+        operation = f"{species}: {executable} inspect {index}"
+        try:
+            if not index.is_file():
+                raise PreflightError(f"{operation}: resolved index is missing or not a regular file")
+            signature = file_signature(index)
+            if digests.digest(index) != expected_digest:
+                raise PreflightError(f"{operation}: index bytes differ from the frozen digest {expected_digest}")
+            header = kallisto_index_version(index)
+            result = _run_command_in_process_group([str(executable), "inspect", str(index)], timeout=timeout)
+            if file_signature(index) != signature or file_signature(executable) != executable_signature:
+                raise PreflightError(f"{operation}: the index or executable changed during preflight")
+        except subprocess.TimeoutExpired as exc:
+            raise PreflightError(f"{operation}: timed out after {timeout:g} seconds") from exc
+        except (OSError, ValueError) as exc:
+            raise PreflightError(f"{operation}: could not inspect the frozen index ({exc})") from exc
+        if result.returncode:
+            if result.returncode < 0:
+                signum = -result.returncode
+                try:
+                    signal_name = signal.Signals(signum).name
+                except ValueError:
+                    signal_name = str(signum)
+                status = f"signal {signal_name}"
+            else:
+                status = f"exit {result.returncode}"
+            detail = (result.stderr or result.stdout or "").strip()[:300]
+            raise PreflightError(f"{operation}: {status}" + (f" ({detail})" if detail else ""))
+        facts[f"kallisto_index_{species}"] = f"{index} (sha256 {expected_digest}, format {header})"
+    return facts
+
+
+def inspect_frozen_cohort(
+    cohort: FrozenCohort,
+    data_root: Path,
+    config_dir: Path,
+    species: Sequence[str],
+    *,
+    search_path: str | None = None,
+    index_digests: IndexDigestCache | None = None,
+) -> dict[str, str]:
+    """Inspect exact assigned indexes with the producer's configuration and PATH."""
+    import yaml
+
+    from metainformant.core.utils.hash import sha256_bytes
+    from metainformant.rna.engine.cohort import CohortError, verify_species_reference
+    from metainformant.rna.engine.reference_digest import IndexDigestCache
+    from metainformant.rna.engine.streaming_orchestrator import _resolve_index_dir
+
+    if not species:
+        raise CohortError("frozen index preflight needs at least one assigned species")
+    kallisto = resolve_producer_tools(("kallisto",), search_path)["kallisto"]
+    digests = index_digests if index_digests is not None else IndexDigestCache()
+    indexes = {}
+    for name in dict.fromkeys(species):
+        entry = cohort.entry(name)
+        config_path = config_dir / entry.config_name
+        try:
+            if config_path.is_symlink() or not config_path.is_file():
+                raise CohortError(f"{name}: missing or unsafe frozen configuration: {config_path}")
+            config_bytes = config_path.read_bytes()
+            if sha256_bytes(config_bytes) != entry.config_sha256:
+                raise CohortError(f"{name}: configuration differs from the frozen cohort: {config_path}")
+            config = yaml.safe_load(config_bytes)
+            if not isinstance(config, dict):
+                raise CohortError(f"{name}: expected a frozen configuration mapping: {config_path}")
+        except (OSError, yaml.YAMLError) as exc:
+            raise CohortError(f"{name}: cannot load the frozen configuration: {exc}") from exc
+        try:
+            index_dir = _resolve_index_dir(config, name, data_root=data_root)
+        except (AttributeError, TypeError) as exc:
+            raise CohortError(f"{name}: invalid index path configuration in {config_path}") from exc
+        except OSError as exc:
+            raise PreflightError(f"{name}: cannot resolve the staged Kallisto index: {exc}") from exc
+        if not index_dir:
+            raise PreflightError(f"{name}: no staged Kallisto index directory resolves from {config_path}")
+        reference = verify_species_reference(cohort, data_root, name, index_digests=digests, index_dir=index_dir)
+        if not reference.ok:
+            raise PreflightError(f"{name}: {reference.reason} ({reference.manifest_relpath})")
+        indexes[name] = (Path(index_dir) / entry.index_name, entry.index_sha256)
+    return inspect_frozen_indexes(kallisto, indexes, index_digests=digests)
+
+
 def find_run_info(quant_dir: Path, *, max_entries: int = 64) -> Path | None:
     """One ``<run>/<run>_run_info.json`` (or ``run_info.json``) under ``quant_dir``, scanning few entries."""
 
@@ -452,6 +566,7 @@ def run_campaign_preflight(
     tools: Sequence[str] = PRODUCER_TOOLS,
     kallisto_quant_dirs: Mapping[str, Path] | None = None,
     kallisto_index_paths: Mapping[str, Path] | None = None,
+    write_probe: bool = True,
     check_space: bool = True,
     min_data_root_free_gb: float | None = None,
     min_system_free_gb: float | None = None,
@@ -470,10 +585,16 @@ def run_campaign_preflight(
     failures: list[str] = []
 
     root = Path(data_root) if data_root is not None else resolve_data_root()
-    try:
-        facts["data_root"] = str(probe_data_root_writable(root))
-    except PreflightError as exc:
-        failures.append(str(exc))
+    if write_probe:
+        try:
+            facts["data_root"] = str(probe_data_root_writable(root))
+        except PreflightError as exc:
+            failures.append(str(exc))
+    elif root.is_dir():
+        facts["data_root"] = str(root.resolve())
+        facts["write_probe"] = "skipped (read-only preflight)"
+    else:
+        failures.append(f"Data root is not a directory: {root}")
 
     try:
         facts["amalgkit_cli"] = resolve_amalgkit_cli(search_path)
@@ -546,12 +667,49 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="Also compare the installed kallisto with one run_info.json of this species (repeatable)",
     )
+    parser.add_argument("--cohort", type=Path, help="Installed frozen cohort directory")
+    parser.add_argument("--cohort-definition", type=Path, help="Cohort definition file (default: <cohort>/COHORT.json)")
+    parser.add_argument("--cohort-definition-sha256", help="Required digest of the frozen cohort definition")
+    parser.add_argument("--config-dir", type=Path, help="Species config directory for frozen cohort reference resolution")
+    parser.add_argument("--species", action="append", help="Assigned frozen cohort species (repeatable, default: all)")
+    parser.add_argument("--inspect-only", action="store_true", help="Only inspect frozen cohort indexes, without writes")
+    parser.add_argument("--no-write-probe", action="store_true", help="Run other checks without a data-root write probe")
     args = parser.parse_args(argv)
+    cohort_options = (
+        args.config_dir, args.cohort_definition, args.cohort_definition_sha256, args.species, args.inspect_only
+    )
+    if args.cohort is None and any(cohort_options):
+        parser.error("frozen index options need --cohort")
+    if args.cohort is not None and (not args.config_dir or not args.cohort_definition_sha256):
+        parser.error("--cohort requires --config-dir and --cohort-definition-sha256")
 
-    root = Path(args.data_root) if args.data_root is not None else resolve_data_root()
+    root = Path(args.data_root).expanduser().absolute() if args.data_root is not None else resolve_data_root()
     quant_dirs = {species: root / species / "work" / "quant" for species in args.kallisto_species} or None
+    facts = {}
     try:
-        facts = run_campaign_preflight(root, search_path=args.search_path, kallisto_quant_dirs=quant_dirs)
+        if args.cohort is not None:
+            from metainformant.rna.engine.cohort import CohortError, load_frozen_cohort, select_cohort_species
+            from metainformant.rna.engine.reference_digest import IndexDigestCache
+
+            digests = IndexDigestCache()
+            try:
+                cohort = load_frozen_cohort(
+                    args.cohort.expanduser(),
+                    definition_path=args.cohort_definition,
+                    expected_definition_sha256=args.cohort_definition_sha256,
+                    index_digests=digests,
+                )
+                species = select_cohort_species(cohort, args.species)
+                facts = inspect_frozen_cohort(
+                    cohort, root, args.config_dir.expanduser(), species, search_path=args.search_path, index_digests=digests
+                )
+            except CohortError as exc:
+                print(f"PREFLIGHT FAILED\n{exc}", file=sys.stderr)
+                return 2
+        if not args.inspect_only:
+            facts.update(run_campaign_preflight(
+                root, search_path=args.search_path, kallisto_quant_dirs=quant_dirs, write_probe=not args.no_write_probe
+            ))
     except PreflightError as exc:
         print(f"PREFLIGHT FAILED\n{exc}", file=sys.stderr)
         return 1
