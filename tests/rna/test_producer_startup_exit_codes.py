@@ -48,7 +48,7 @@ from metainformant.rna.engine.streaming_orchestrator import (
     environment_failure_class,
     producer_exit_code_for_exception,
 )
-from tests.rna.frozen_cohort_support import CONFIG_NAME, SPECIES
+from tests.rna.frozen_cohort_support import CONFIG_NAME, SPECIES, install_fixture_producer_tools
 from tests.rna.test_cohort_discovery import Campaign
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -57,18 +57,14 @@ KALLISTO = "Quantification Failed: kallisto exited 1"
 TASKS = ["SRR101", "SRR102", "SRR103", "SRR105"]
 
 
-def _stub_preflight(data_root: Path, **_kwargs: object) -> dict[str, str]:
-    """The preflight has its own tests; here the host is taken as ready."""
-
-    return {"data_root": str(data_root), "amalgkit_cli": "preflight-tested-elsewhere"}
-
-
 @pytest.fixture
 def campaign(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Campaign:
     monkeypatch.delenv(TOKEN_ENV, raising=False)
     monkeypatch.delenv("AMALGKIT_ENV_FAILURE_TRIP", raising=False)
-    monkeypatch.setattr(orchestrator_module, "run_campaign_preflight", _stub_preflight)
-    return Campaign(tmp_path, monkeypatch)
+    monkeypatch.setenv("PATH", str(install_fixture_producer_tools(tmp_path / "tools")), prepend=os.pathsep)
+    monkeypatch.setenv("AMALGKIT_MIN_EXTERNAL_FREE_GB", "0")
+    monkeypatch.setenv("AMALGKIT_MIN_SYSTEM_FREE_GB", "0")
+    return Campaign(tmp_path, monkeypatch, forbid_subprocess=False)
 
 
 def _errors(orchestrator: StreamingPipelineOrchestrator) -> dict[str, str | None]:
@@ -292,11 +288,9 @@ def test_run_all_species_exit_codes_for_busy_root_and_broken_host(
     empty_bin.mkdir()
     broken = _script(*common, path=str(empty_bin))
     assert broken.returncode == EXIT_ENVIRONMENT, broken.stdout + broken.stderr
-    assert "PreflightError" in broken.stderr
-    logs = sorted((campaign.data.base / "logs").glob("run_all_species_*.log"))
-    assert len(logs) == 1
-    text = logs[0].read_text()
-    assert "Holding the campaign writer lock" in text and "Campaign preflight failed" in text
+    assert "PreflightError" in broken.stderr and "not on the effective PATH: kallisto" in broken.stderr
+    assert not (campaign.data.base / "logs").exists()
+    assert not (campaign.data.base / "pipeline_progress.db").exists()
     assert is_quiescent(campaign.data.base)  # the lock went with the process
 
 
@@ -306,13 +300,7 @@ def test_run_all_species_exits_0_when_every_task_is_already_quantified(
     campaign = Campaign(tmp_path, monkeypatch, forbid_subprocess=False)
     for run in TASKS:
         campaign.data.write_sample(run, config=campaign.yaml)  # reusable under the cohort contract
-    tools = tmp_path / "tools"
-    tools.mkdir()
-    for tool in ("amalgkit", "kallisto", "fasterq-dump", "prefetch", "vdb-validate", "pigz"):
-        script = tools / tool
-        body = 'if [ "$1" = version ]; then echo "kallisto, version 0.52.0"; fi' if tool == "kallisto" else "exit 0"
-        script.write_text(f"#!/bin/sh\n{body}\n")
-        script.chmod(0o755)
+    tools = install_fixture_producer_tools(tmp_path / "tools")
     result = _script(
         "--config-dir",
         str(campaign.config_dir),

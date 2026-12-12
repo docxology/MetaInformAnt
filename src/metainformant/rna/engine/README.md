@@ -18,7 +18,7 @@ created.
 | `streaming_orchestrator.py` | ENA-first acquisition, integration, and quantification from a frozen cohort (Amalgkit metadata/select only without a cohort and with metadata refresh allowed) |
 | `campaign_lock.py` | One `flock` writer per data root (`<root>/.campaign.flock`): launcher, producer, finalization, import, migration and seal exclude each other, and a launcher's producer and finalization passes inherit its lock; `status`/`run` CLI; producer exit codes |
 | `producer_stop.py` | Graceful SIGINT/SIGTERM/SIGHUP stop (`ProducerStop`): stops admitting work, cancels queued tasks, and terminates the producer's child process groups before the writer lock is released |
-| `preflight.py` | Mandatory start-of-run environment preflight (data-root write probe, producer tools, kallisto compatibility, free-space floors, optional reuse dry-run) |
+| `preflight.py` | Mandatory producer preflight (data-root probe, tools, Kallisto compatibility and frozen-index inspection, free-space floors, optional reuse dry-run) |
 | `process_observation.py` | Native confirmed absence/zombie checks for recovery observers; live or denied processes remain unresolved |
 | `progress_db.py` | Concurrent-safe SQLite sample state, exclusions, resume queries, and frozen-cohort migration |
 | `cohort.py` | Frozen cohort definition (`COHORT.json`), install, hash verification, producer task tables |
@@ -87,6 +87,15 @@ created.
   format recorded in one `run_info.json` per species, free-space floors) and
   refuses to start on failure; the same check is available standalone via
   `python -m metainformant.rna.engine.preflight --data-root <root>`.
+  In frozen cohort mode, each assigned Kallisto index must match the cohort
+  reference digest and open successfully with the producer's Kallisto
+  executable within 120 seconds. The producer CLI checks this before opening
+  its run log or progress database. The historical Kallisto version-drift
+  option cannot admit a failed inspection. For host preparation, add
+  `--cohort DIR --cohort-definition-sha256 SHA --config-dir DIR` and repeat
+  `--species NAME` for the assignments. `--inspect-only` performs just the
+  read-only frozen index checks. `--no-write-probe` retains the other
+  environment checks without probing writes to the data root.
   A start-of-run preflight prevents the observed 2026-09-03 failure class in
   which a producer without external-volume write access failed thousands of
   tasks before its first successful write.

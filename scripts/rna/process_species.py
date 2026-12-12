@@ -33,6 +33,7 @@ from metainformant.rna.engine.cohort import (  # noqa: E402
     select_cohort_species,
     verify_cohort_configs,
 )
+from metainformant.rna.engine.preflight import inspect_frozen_cohort  # noqa: E402
 from metainformant.rna.engine.species import configured_data_root, discover_species_config_names  # noqa: E402
 from metainformant.rna.engine.streaming_orchestrator import (  # noqa: E402
     StreamingPipelineOrchestrator,
@@ -147,10 +148,12 @@ def _run(args: argparse.Namespace, config_dir: Path, data_root: Path) -> int:
     if args.dry_run:
         return 0
 
-    log_path = configure_producer_logging(data_root / "logs", prefix=f"process_species_{args.species}")
-    if log_path is not None:
-        print(f"Run log: {log_path}")
     try:
+        if cohort is not None:
+            inspect_frozen_cohort(cohort, data_root, config_dir, [species])
+        log_path = configure_producer_logging(data_root / "logs", prefix=f"process_species_{args.species}")
+        if log_path is not None:
+            print(f"Run log: {log_path}")
         orchestrator = StreamingPipelineOrchestrator(
             config_dir=config_dir,
             log_dir=data_root / "logs",
