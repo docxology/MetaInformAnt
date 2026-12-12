@@ -30,9 +30,12 @@ Idempotent and conservative:
   removed at the start of the next ``--execute``.
 * The inventory is per species, so hosts that export different species never
   touch the same files: ``<species>.tsv`` lists every file (size, sha256, Git
-  blob id) verified at a data root, and ``<species>.tasks.tsv`` each cohort
+  blob id) backed by verified source or retained inventory evidence, and
+  ``<species>.tasks.tsv`` lists each cohort
   task's state (``present`` when exported here or already in the Git tree).
-  Rows of runs the Git tree holds but this data root lacks are carried forward.
+  Reconcile each run and file against the selected tree. Keep valid original
+  rows even when the source omits or differs on a witness. Missing evidence
+  and duplicate keys block publication before any copies.
   No timestamps: re-running on unchanged inputs rewrites identical bytes.
 
 The default is a read-only plan printed as JSON; ``--execute`` copies and
@@ -47,15 +50,22 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 from collections import Counter
+from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any
 
-from metainformant.rna.engine.cohort import CohortError, FrozenCohort, load_frozen_cohort
+from metainformant.rna.engine.cohort import (
+    CohortError,
+    FrozenCohort,
+    load_frozen_cohort,
+)
 from metainformant.rna.engine.provenance import (
     QUANT_PROVENANCE_FILENAME,
     REFERENCE_BINDING_FILENAME,
@@ -82,6 +92,10 @@ TASK_COLUMNS = ("run", "cohort", "snapshot")
 STAGING_SUFFIX = ".snapshot-staging"
 TEMPORARY_SUFFIX = ".snapshot-tmp"
 _CHUNK = 1 << 20
+_RUN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+_SIZE = re.compile(r"[0-9]{1,20}")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_GIT_OID = re.compile(r"[0-9a-f]{40}")
 
 
 def payload_relpaths(run: str) -> tuple[str, ...]:
@@ -106,6 +120,44 @@ class FileDigest:
     size: int
     sha256: str
     git_oid: str
+
+
+class InventoryError(ValueError):
+    """The inventory cannot account for the snapshot's exact file keys."""
+
+
+@dataclass(frozen=True)
+class InventoryRow:
+    run: str
+    status: str
+    digest: FileDigest
+    line: str
+
+
+def parse_inventory(text: str, *, source: str = "inventory") -> dict[tuple[str, str], InventoryRow]:
+    """Read the per-file snapshot TSV while retaining each original row."""
+
+    lines = text.splitlines()
+    if not lines or lines[0] != "\t".join(INVENTORY_COLUMNS):
+        raise InventoryError(f"{source} is not a {SCHEMA} species inventory")
+    rows: dict[tuple[str, str], InventoryRow] = {}
+    for number, line in enumerate(lines[1:], start=2):
+        fields = line.split("\t")
+        if len(fields) != len(INVENTORY_COLUMNS):
+            raise InventoryError(f"{source}:{number} has the wrong inventory column count")
+        run, status, relpath, size, sha256, oid = fields
+        if (
+            not _RUN_NAME.fullmatch(run)
+            or status not in REUSABLE_QUANT_STATUSES
+            or relpath not in payload_relpaths(run)
+            or not (_SIZE.fullmatch(size) and _SHA256.fullmatch(sha256) and _GIT_OID.fullmatch(oid))
+        ):
+            raise InventoryError(f"{source}:{number} has an invalid inventory row for {run}/{relpath}")
+        key = run, relpath
+        if key in rows:
+            raise InventoryError(f"{source}:{number} has a duplicate inventory key {run}/{relpath}")
+        rows[key] = InventoryRow(run, status, FileDigest(relpath, int(size), sha256, oid), line)
+    return rows
 
 
 def lfs_pointer(sha256: str, size: int) -> bytes:
@@ -154,6 +206,7 @@ class SampleExport:
     snapshot: str = ""  # present | staged | new | extend | conflict | not_reusable | missing_payload
     reason: str = ""
     to_copy: list[FileDigest] = field(default_factory=list)
+    destination_oids: dict[str, str] = field(default_factory=dict)
 
 
 def read_git_tree(repo: Path, treeish: str, prefix: str) -> dict[tuple[str, str], dict[str, str]]:
@@ -360,25 +413,51 @@ def _write_text_if_changed(path: Path, text: str) -> bool:
     return True
 
 
-def _digest_rows(item: SampleExport) -> list[str]:
-    return [
-        "\t".join((item.run, item.status, digest.relpath, str(digest.size), digest.sha256, digest.git_oid))
-        for digest in sorted(item.files, key=lambda entry: entry.relpath)
-    ]
+def _previous_rows(path: Path, git_tree: tuple[Path, str] | None) -> dict[tuple[str, str], InventoryRow]:
+    if path.is_file():
+        return parse_inventory(path.read_text(encoding="utf-8"), source=path.name)
+    if git_tree is None or not path.is_relative_to(git_tree[0]):
+        return {}
+    repo, tree = git_tree
+    relative = path.relative_to(repo).as_posix()
+    git = ["git", "-C", str(repo)]
+    tracked = subprocess.run(
+        [*git, "ls-tree", "-z", tree, "--", f":(literal){relative}"], capture_output=True, check=False
+    )
+    if tracked.returncode:
+        raise InventoryError(f"cannot inspect {relative} in the selected Git tree")
+    if not tracked.stdout:
+        return {}
+    result = subprocess.run([*git, "cat-file", "blob", f"{tree}:{relative}"], capture_output=True, check=False)
+    if result.returncode:
+        raise InventoryError(f"cannot read {relative} from the selected Git tree")
+    return parse_inventory(result.stdout.decode("utf-8"), source=relative)
 
 
-def _previous_rows(path: Path) -> dict[str, list[str]]:
-    """Rows of an existing species inventory, grouped by run (empty when there is none)."""
-
-    grouped: dict[str, list[str]] = {}
-    if not path.is_file():
-        return grouped
-    lines = path.read_text(encoding="utf-8").splitlines()
-    if not lines or lines[0] != "\t".join(INVENTORY_COLUMNS):
-        raise ValueError(f"{path} is not a {SCHEMA} species inventory")
-    for line in lines[1:]:
-        grouped.setdefault(line.split("\t", 1)[0], []).append(line)
-    return grouped
+def _inventory_lines(
+    expected: Mapping[tuple[str, str], str],
+    fresh: Mapping[tuple[str, str], tuple[str, FileDigest]],
+    previous: Mapping[tuple[str, str], InventoryRow],
+    lfs_globs: tuple[str, ...],
+) -> list[str]:
+    lines = ["\t".join(INVENTORY_COLUMNS)]
+    for key, expected_oid in sorted(expected.items()):
+        run, relpath = key
+        prior = previous.get(key)
+        source = fresh.get(key)
+        if prior is not None and prior.digest.git_oid == expected_oid:
+            digest = prior.digest
+            matches_lfs = not _is_lfs(relpath, lfs_globs) or (
+                git_blob_oid(lfs_pointer(digest.sha256, digest.size)) == expected_oid
+            )
+            if matches_lfs and (source is None or digest == source[1]):
+                lines.append(prior.line)
+                continue
+        if source is None or source[1].git_oid != expected_oid:
+            raise InventoryError(f"no matching inventory evidence for {run}/{relpath}")
+        status, digest = source
+        lines.append("\t".join((run, status, relpath, str(digest.size), digest.sha256, digest.git_oid)))
+    return lines
 
 
 def task_state(
@@ -405,33 +484,38 @@ def task_state(
     return "pending" if item is None else item.snapshot
 
 
-def write_inventory(
+def _prepare_inventory(
     inventory_dir: Path,
     cohort: FrozenCohort,
     items: Mapping[tuple[str, str], SampleExport],
     tree: Mapping[tuple[str, str], Mapping[str, str]],
     species_names: Iterable[str],
-) -> list[str]:
-    """Write ``<species>.tsv`` (files) and ``<species>.tasks.tsv`` (task states) per species.
+    lfs_globs: tuple[str, ...],
+    git_tree: tuple[Path, str] | None,
+) -> dict[Path, str]:
+    """Reconcile all selected inventories before updating payloads or TSVs."""
 
-    Rows of runs the Git tree holds but this data root does not export are
-    carried forward from the previous inventory, so a host that only produced
-    part of a species never drops another host's records.
-    """
-
-    changed: list[str] = []
+    updates: dict[Path, str] = {}
     for species in sorted(species_names):
         inventory = inventory_dir / f"{species}.tsv"
-        previous = _previous_rows(inventory)
-        exported = {
-            run: item for (owner, run), item in items.items() if owner == species and item.snapshot in EXPORTED_STATES
+        previous = _previous_rows(inventory, git_tree)
+        expected = {
+            (run, relpath): oid
+            for (owner, run), files in tree.items()
+            if owner == species
+            for relpath, oid in files.items()
         }
-        committed = {run for owner, run in tree if owner == species}
-        rows = ["\t".join(INVENTORY_COLUMNS)]
-        for run in sorted(set(exported) | (committed & set(previous))):
-            rows.extend(_digest_rows(exported[run]) if run in exported else previous[run])
-        if _write_text_if_changed(inventory, "\n".join(rows) + "\n"):
-            changed.append(inventory.name)
+        fresh: dict[tuple[str, str], tuple[str, FileDigest]] = {}
+        for (owner, run), item in items.items():
+            if owner != species or item.snapshot not in EXPORTED_STATES:
+                continue
+            expected.update({(run, relpath): oid for relpath, oid in item.destination_oids.items()})
+            for digest in item.files:
+                key = run, digest.relpath
+                expected.setdefault(key, digest.git_oid)
+                fresh[key] = item.status, digest
+        rows = _inventory_lines(expected, fresh, previous, lfs_globs)
+        updates[inventory] = "\n".join(rows) + "\n"
         task_rows = ["\t".join(TASK_COLUMNS)]
         for task in sorted(cohort.tasks_for(species), key=lambda entry: entry.accession):
             cohort_state = "excluded" if cohort.is_excluded(species, task.accession) else "task"
@@ -439,9 +523,23 @@ def write_inventory(
                 "\t".join((task.accession, cohort_state, task_state(cohort, items, tree, species, task.accession)))
             )
         tasks = inventory_dir / f"{species}.tasks.tsv"
-        if _write_text_if_changed(tasks, "\n".join(task_rows) + "\n"):
-            changed.append(tasks.name)
-    return changed
+        updates[tasks] = "\n".join(task_rows) + "\n"
+    return updates
+
+
+def _write_inventories(updates: Mapping[Path, str]) -> list[str]:
+    return [path.name for path, value in updates.items() if _write_text_if_changed(path, value)]
+
+
+def write_inventory(
+    inventory_dir: Path,
+    cohort: FrozenCohort,
+    items: Mapping[tuple[str, str], SampleExport],
+    tree: Mapping[tuple[str, str], Mapping[str, str]],
+    species_names: Iterable[str],
+) -> list[str]:
+    """Write the reconciled inventories and return the filenames that changed."""
+    return _write_inventories(_prepare_inventory(inventory_dir, cohort, items, tree, species_names, ("*.h5",), None))
 
 
 def build_summary(
@@ -481,7 +579,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--cohort", type=Path, required=True, help="Installed frozen cohort directory")
     parser.add_argument("--cohort-definition-sha256", help="Refuse unless COHORT.json has this sha256")
     parser.add_argument("--dest", type=Path, required=True, help="Snapshot directory: <dest>/<species>/<run>/")
-    parser.add_argument("--inventory-dir", type=Path, help="Write per-species inventories here on --execute")
+    parser.add_argument("--inventory-dir", type=Path, help="Check per-species inventories and write them on --execute")
     parser.add_argument(
         "--git-tree",
         metavar="REPO:TREEISH",
@@ -532,6 +630,7 @@ def _run(args: argparse.Namespace) -> int:
     species_names = [name for name in cohort.species_names if not requested or name in requested]
 
     tree: dict[tuple[str, str], dict[str, str]] = {}
+    git_tree: tuple[Path, str] | None = None
     tree_mode = bool(args.git_tree)
     if args.git_tree:
         repo_text, _, treeish = args.git_tree.rpartition(":")
@@ -542,7 +641,17 @@ def _run(args: argparse.Namespace) -> int:
             prefix = dest.relative_to(repo).as_posix()
         except ValueError:
             raise SystemExit(f"--dest {dest} is not inside {repo}") from None
-        tree = read_git_tree(repo, treeish, prefix)
+        result = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--verify", "--end-of-options", f"{treeish}^{{tree}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode:
+            raise SystemExit(f"cannot resolve Git snapshot tree {treeish} in {repo}")
+        tree_oid = result.stdout.strip()
+        git_tree = repo, tree_oid
+        tree = read_git_tree(repo, tree_oid, prefix)
 
     def examine(species: str, context: SpeciesReuseContext, run: str, quant_root: Path) -> SampleExport:
         item = classify_sample(context, species, run, quant_root / run, lfs_globs)
@@ -554,8 +663,8 @@ def _run(args: argparse.Namespace) -> int:
             item.files, committed, on_disk, tree_mode=tree_mode
         )
         if item.snapshot in EXPORTED_STATES:
-            # The inventory lists only files whose snapshot bytes are the verified source bytes.
             combined = {**on_disk, **committed}
+            item.destination_oids = combined
             item.files = [d for d in item.files if combined.get(d.relpath, d.git_oid) == d.git_oid]
         return item
 
@@ -578,7 +687,7 @@ def _run(args: argparse.Namespace) -> int:
             if not cohort.is_excluded(species, task.accession) and (quant_root / task.accession).is_dir()
         ]
         with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-            for item in pool.map(lambda run: examine(species, context, run, quant_root), runs):
+            for item in pool.map(partial(examine, species, context, quant_root=quant_root), runs):
                 items[(species, item.run)] = item
 
     to_publish = sorted(
@@ -608,14 +717,22 @@ def _run(args: argparse.Namespace) -> int:
             if item.snapshot in {"not_reusable", "missing_payload"}
         ],
     }
+    updates: dict[Path, str] = {}
+    if args.inventory_dir is not None:
+        try:
+            updates = _prepare_inventory(
+                args.inventory_dir.expanduser().resolve(), cohort, items, tree, species_names, lfs_globs, git_tree
+            )
+        except (InventoryError, OSError, UnicodeError) as error:
+            report["inventory_error"] = str(error)
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return EXIT_CONFLICT
     if args.execute:
         report["removed_stale_staging"] = remove_stale_staging(dest)
         for item in to_publish:
             publish_sample(item, dest, lfs_globs)
         report["published"] = len(to_publish)
         if args.inventory_dir is not None:
-            report["inventory_changed"] = write_inventory(
-                args.inventory_dir.expanduser().resolve(), cohort, items, tree, species_names
-            )
+            report["inventory_changed"] = _write_inventories(updates)
     print(json.dumps(report, indent=2, sort_keys=True))
     return EXIT_CONFLICT if report["conflicts"] else EXIT_OK
