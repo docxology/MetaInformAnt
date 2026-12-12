@@ -67,6 +67,7 @@ connection.
 - `discovery.py`
 - `campaign_lock.py`
 - `cohort_host.py`
+- `finalization.py` binds merge, WSFilter, Finalize and Sanity to the verified eligible-run table and their effective settings. WSFilter mapping-rate settings use percentage points on a 0–100 scale. A downstream override requires a new checkpoint for the changed stage and its descendants.
 - `exclusions.py`
 - `pipeline.py`
 - `preflight.py`

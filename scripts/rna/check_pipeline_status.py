@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "src"))
 from metainformant.rna.engine.campaign_lock import writer_status
 from metainformant.rna.engine.progress_db import ProgressDB
 from metainformant.rna.engine.provenance import current_downstream_steps, is_current_downstream
-from metainformant.rna.engine.species import configured_data_root, discover_species_names
+from metainformant.rna.engine.species import configured_data_root, discover_species_names, resolve_species_work_dir
 
 # ---------- constants ----------
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -53,8 +53,7 @@ ALL_STATES = ["pending", "downloading", "downloaded", "quantifying", "quantified
 
 def check_downstream(species: str, data_root: Path = DATA_ROOT) -> str:
     """Check provenance-qualified downstream evidence for one species."""
-    species_dir = data_root / species
-    work_dir = species_dir / "work"
+    work_dir = resolve_species_work_dir(data_root, species)
     required_steps = {"merge", "wsfilter", "finalize", "sanity"}
     if is_current_downstream(work_dir, required_steps):
         return "✅ Current evidence"
@@ -133,11 +132,12 @@ def main():
     grand_quant = 0
     grand_total = 0
 
+    downstream_results = {sp: check_downstream(sp, data_root) for sp in species_list}
     for sp in species_list:
         sp_counts = counts.get(sp, {})
         total = sum(sp_counts.values())
         quant = sp_counts.get("quantified", 0)
-        ds = check_downstream(sp, data_root)
+        ds = downstream_results[sp]
 
         grand_quant += quant
         grand_total += total
@@ -174,7 +174,7 @@ def main():
     else:
         print(f"  {'TOTAL':<26} {grand_quant:>8} {grand_total:>8} {overall_pct:>6}")
     cohort_ready = grand_total > 0 and unresolved == 0 and failed == 0 and grand_quant == grand_total
-    current_downstream = all(check_downstream(sp, data_root).startswith("✅") for sp in species_list)
+    current_downstream = bool(downstream_results) and all(value.startswith("✅") for value in downstream_results.values())
     print(f"  Cohort readiness: {'✅ ready' if cohort_ready else '⚠️ partial/unresolved'}")
     print(f"  Descriptive analysis: {'✅ current' if current_downstream else '⚠️ not current'}")
     print("  Biological inference: 🔒 withheld until owner-approved evidence is complete")
