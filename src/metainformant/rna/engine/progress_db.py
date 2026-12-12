@@ -2157,6 +2157,7 @@ def progress_snapshot(
     species: Optional[Iterable[str]] = None,
     policy: Optional[RetryPolicy] = None,
     now: Optional[float] = None,
+    include_runs: bool = False,
 ) -> Dict[str, Any]:
     """Read-only per-species completion and failure summary of a progress database.
 
@@ -2174,6 +2175,8 @@ def progress_snapshot(
     * ``nonterminal``: rows neither quantified nor excluded, and ``complete``
       (rows exist and none is nonterminal) -- the gate downstream merging uses.
 
+    ``include_runs`` also returns the exact database binding, run states and
+    permanent exclusions from the same read transaction for scoped finalization.
     Raises :class:`FileNotFoundError` when the database does not exist.
     """
 
@@ -2183,6 +2186,7 @@ def progress_snapshot(
     path = Path(db_path).absolute()
     connection = _readonly_connection(path)
     try:
+        connection.execute("BEGIN")
         columns = _table_columns(connection, "samples")
         retry_columns = all(name in columns for name, _ in RETRY_COLUMNS)
         select = "species, srr_id, state, error, updated_at" + (
@@ -2270,7 +2274,7 @@ def progress_snapshot(
     for (name, _), reason_code in exclusions.items():
         if wanted is None or name in per_species:
             exclusions_by_reason[reason_code] = exclusions_by_reason.get(reason_code, 0) + 1
-    return {
+    result = {
         "schema": PROGRESS_SNAPSHOT_SCHEMA,
         "db_path": str(path),
         "cohort_id": binding.get("cohort_id"),
@@ -2283,6 +2287,20 @@ def progress_snapshot(
         "latest_update": latest,
         "species": dict(sorted(per_species.items())),
     }
+    if include_runs:
+        run_states: Dict[str, Dict[str, str]] = {name: {} for name in per_species}
+        permanent_drops: Dict[str, set[str]] = {name: set() for name in per_species}
+        for name, accession, state, *_ in rows:
+            run_states[name][accession] = state
+        for (name, accession), reason in exclusions.items():
+            if name in permanent_drops and reason == "permanent_drop":
+                permanent_drops[name].add(accession)
+        result.update(
+            cohort_binding=binding,
+            run_states=run_states,
+            permanent_drops={name: sorted(drops) for name, drops in permanent_drops.items()},
+        )
+    return result
 
 
 def completion_message(species: str, entry: Mapping[str, Any]) -> str:

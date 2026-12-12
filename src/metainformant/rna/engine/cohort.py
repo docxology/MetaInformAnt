@@ -958,6 +958,12 @@ def _link_new_file(source: Path, destination: Path, expected_sha256: str) -> str
     return "copied"
 
 
+def materialize_frozen_selection(cohort: FrozenCohort, species: str, destination: Path) -> None:
+    """Install the exact selected cohort table without replacing an existing file."""
+
+    _link_new_file(cohort.metadata_path(species), destination, cohort.entry(species).metadata_sha256)
+
+
 def install_cohort(source_root: str | Path, cohort_dir: str | Path, *, cohort_id: str) -> dict[str, Any]:
     """Copy a frozen source into a cohort directory and write its definition.
 
