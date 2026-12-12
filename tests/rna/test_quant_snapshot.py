@@ -30,7 +30,13 @@ from metainformant.rna.engine.quant_snapshot import (
     lfs_pointer,
     main,
 )
-from tests.rna.frozen_cohort_support import COHORT_ID, SPECIES, DataRoot, build_frozen_source, sha
+from tests.rna.frozen_cohort_support import (
+    COHORT_ID,
+    SPECIES,
+    DataRoot,
+    build_frozen_source,
+    sha,
+)
 
 SNAPSHOT_FILES = (
     QUANT_PROVENANCE_FILENAME,
@@ -139,10 +145,10 @@ def test_execute_copies_exact_bytes_writes_inventory_and_is_idempotent(
     h5_row = next(row.split("\t") for row in rows if row.split("\t")[2] == "SRR101_abundance.h5")
     h5_bytes = (published / "SRR101_abundance.h5").read_bytes()
     assert h5_row[5] == git_blob_oid(lfs_pointer(sha(h5_bytes), len(h5_bytes))), "HDF5 rows carry the LFS pointer id"
-    tasks = dict(
-        (line.split("\t")[0], line.split("\t")[2])
+    tasks = {
+        line.split("\t")[0]: line.split("\t")[2]
         for line in (campaign.inventory / f"{SPECIES}.tasks.tsv").read_text().splitlines()[1:]
-    )
+    }
     assert tasks == {"SRR101": "present", "SRR102": "pending", "SRR103": "not_reusable", "SRR105": "pending"}
     assert sorted(path.name for path in campaign.inventory.iterdir()) == [f"{SPECIES}.tasks.tsv", f"{SPECIES}.tsv"]
     assert str(campaign.base) not in (campaign.inventory / f"{SPECIES}.tsv").read_text(), "no host paths"
@@ -257,6 +263,9 @@ def test_inventory_keeps_committed_rows_another_host_produced(
     args = campaign.args("--git-tree", f"{campaign.repo}:HEAD", "--inventory-dir", str(campaign.inventory), "--execute")
     assert main(args) == 0
     capsys.readouterr()
+    h5 = campaign.dest / SPECIES / "SRR101" / "SRR101_abundance.h5"
+    content = h5.read_bytes()
+    h5.write_bytes(lfs_pointer(sha(content), len(content)))
     _git(campaign.repo, "add", "-A")
     _git(campaign.repo, "commit", "-q", "-m", "SRR101 from host A")
     rows_a = [
@@ -275,6 +284,68 @@ def test_inventory_keeps_committed_rows_another_host_produced(
     assert any(row.startswith("SRR102") for row in inventory)
     tasks = (campaign.inventory / f"{SPECIES}.tasks.tsv").read_text()
     assert "SRR101\ttask\tpresent" in tasks and "SRR102\ttask\tpresent" in tasks
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+@pytest.mark.parametrize("legacy_row", ["keep", "unmaterialized", "reformatted", "missing", "duplicate", "stale-oid"])
+def test_sparse_inventory_requires_one_verified_row_per_committed_file(
+    campaign: Campaign, capsys: pytest.CaptureFixture[str], legacy_row: str
+) -> None:
+    campaign.repo.mkdir()
+    _git(campaign.repo, "init", "-q")
+    campaign.bind("SRR101")
+    inventory = campaign.inventory / f"{SPECIES}.tsv"
+    inventory_args = ("--inventory-dir", str(campaign.inventory))
+    assert main(campaign.args(*inventory_args, "--execute")) == 0
+    capsys.readouterr()
+    binding = next(line for line in inventory.read_text().splitlines() if REFERENCE_BINDING_FILENAME in line)
+    original = inventory.read_text().replace(binding, binding.replace("\tcurrent\t", "\tversion_drift_compatible\t"))
+    legacy_binding = next(line for line in original.splitlines() if REFERENCE_BINDING_FILENAME in line)
+    if legacy_row == "missing":
+        original = original.replace(legacy_binding + "\n", "")
+    elif legacy_row == "duplicate":
+        original += legacy_binding + "\n"
+    elif legacy_row == "stale-oid":
+        original = original.replace(legacy_binding, legacy_binding.rsplit("\t", 1)[0] + "\t" + "0" * 40)
+    inventory.write_text(original)
+    h5 = campaign.dest / SPECIES / "SRR101" / "SRR101_abundance.h5"
+    content = h5.read_bytes()
+    h5.write_bytes(lfs_pointer(sha(content), len(content)))
+    _git(campaign.repo, "add", "-A")
+    _git(campaign.repo, "commit", "-q", "-m", "producer A snapshot")
+    sparse_path = "docs" if legacy_row == "unmaterialized" else campaign.inventory.relative_to(campaign.repo).as_posix()
+    _git(campaign.repo, "sparse-checkout", "set", sparse_path)
+    assert not campaign.dest.exists()
+
+    source_witness = campaign.root.sample("SRR101") / REFERENCE_BINDING_FILENAME
+    if legacy_row == "reformatted":
+        source_witness.write_bytes(source_witness.read_bytes() + b"\n")
+    else:
+        source_witness.unlink()
+    campaign.root.write_sample("SRR102")
+    args = campaign.args(*inventory_args, "--git-tree", f"{campaign.repo}:HEAD", "--execute")
+    tasks = campaign.inventory / f"{SPECIES}.tasks.tsv"
+    tasks_before = tasks.read_bytes() if tasks.exists() else None
+    result = main(args)
+    report = json.loads(capsys.readouterr().out)
+    if legacy_row in {"missing", "duplicate", "stale-oid"}:
+        assert result == EXIT_CONFLICT
+        assert REFERENCE_BINDING_FILENAME in report["inventory_error"]
+        assert not campaign.dest.exists()
+        assert inventory.read_text() == original and tasks.read_bytes() == tasks_before
+        return
+
+    assert result == 0
+    if legacy_row == "reformatted":
+        assert report["witnesses_kept"] == 1
+    lines = inventory.read_text().splitlines()
+    assert legacy_binding in lines, "keep the destination's own prior witness and its original metadata"
+    assert len(lines) == 1 + 5 + 4
+    assert not (campaign.dest / SPECIES / "SRR101").exists()
+    snapshot = _tree(campaign.dest)
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["inventory_changed"] == []
+    assert _tree(campaign.dest) == snapshot and inventory.read_text().splitlines() == lines
 
 
 def _digest(relpath: str, oid: str) -> FileDigest:

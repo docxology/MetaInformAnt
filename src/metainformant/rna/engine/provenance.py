@@ -415,7 +415,9 @@ def downstream_output_manifest(
     return manifest
 
 
-def _quantification_snapshot(work_dir: Path, *, verify_hashes: bool) -> list[dict[str, Any]] | None:
+def _quantification_snapshot(
+    work_dir: Path, *, verify_hashes: bool, eligible_runs: set[str] | None = None
+) -> list[dict[str, Any]] | None:
     """Return the current quantification table snapshot for one work tree."""
 
     quant_dir = work_dir / "quant"
@@ -423,7 +425,9 @@ def _quantification_snapshot(work_dir: Path, *, verify_hashes: bool) -> list[dic
         return []
     snapshot: list[dict[str, Any]] = []
     try:
-        sample_dirs = sorted(path for path in quant_dir.iterdir() if path.is_dir())
+        sample_dirs = sorted(
+            path for path in quant_dir.iterdir() if path.is_dir() and (eligible_runs is None or path.name in eligible_runs)
+        )
     except OSError:
         return None
     for sample_dir in sample_dirs:
@@ -463,14 +467,24 @@ def _quantification_snapshot(work_dir: Path, *, verify_hashes: bool) -> list[dic
                 "quant_contract_id": classification["contract_id"],
             }
         )
+    if eligible_runs is not None and {record["run_accession"] for record in snapshot} != eligible_runs:
+        return None
     return snapshot
 
 
-def _metadata_snapshot(work_path: Path, *, include_hash: bool) -> list[dict[str, Any]]:
+def _metadata_snapshot(
+    work_path: Path, *, include_hash: bool, metadata_file: str = "metadata.tsv"
+) -> list[dict[str, Any]]:
     """Return metadata input states, omitting absent optional inputs."""
 
     records: list[dict[str, Any]] = []
-    for name in ("metadata.tsv", "metadata_selected.tsv"):
+    if (
+        Path(metadata_file).name != metadata_file
+        or not metadata_file.endswith(".tsv")
+        or metadata_file == "metadata_selected.tsv"
+    ):
+        return []
+    for name in (metadata_file, "metadata_selected.tsv"):
         path = work_path / "metadata" / name
         if not path.is_file():
             continue
@@ -486,13 +500,14 @@ def _snapshot_matches(
     recorded: list[dict[str, Any]],
     *,
     kind: str,
+    metadata_file: str = "metadata.tsv",
 ) -> bool:
     """Compare a recorded snapshot cheaply, then verify changed contents."""
 
     if kind == "quant":
         current = _quantification_snapshot(work_path, verify_hashes=False)
     else:
-        current = _metadata_snapshot(work_path, include_hash=False)
+        current = _metadata_snapshot(work_path, include_hash=False, metadata_file=metadata_file)
     if current is None:
         return False
     if current == recorded:
@@ -500,7 +515,7 @@ def _snapshot_matches(
     if kind == "quant":
         verified = _quantification_snapshot(work_path, verify_hashes=True)
     else:
-        verified = _metadata_snapshot(work_path, include_hash=True)
+        verified = _metadata_snapshot(work_path, include_hash=True, metadata_file=metadata_file)
     return verified == recorded
 
 
@@ -1586,7 +1601,8 @@ def _downstream_payload_is_current_base(
     elif expected_config_path is not None:
         return False
 
-    if payload.get("quantified_samples", 0) < 0:
+    sample_count = payload.get("quantified_samples", 0)
+    if type(sample_count) is not int or sample_count < 0:
         return False
     return True
 
@@ -1613,6 +1629,9 @@ def is_current_downstream(
     *,
     species: str | None = None,
     config_path: str | Path | None = None,
+    metadata_file: str | None = None,
+    eligible_runs: set[str] | None = None,
+    stage_settings: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> bool:
     """Return whether downstream evidence matches the current contract.
 
@@ -1635,10 +1654,37 @@ def is_current_downstream(
         return False
 
     if payload.get("output_contract") != "strict":
-        return True
+        return metadata_file is None and eligible_runs is None and stage_settings is None
 
     declared_steps = _normalise_prefix(payload["steps"])
-    assert declared_steps is not None
+    if declared_steps is None:
+        return False
+    recorded_metadata = payload.get("metadata_file", "metadata.tsv")
+    if not isinstance(recorded_metadata, str) or (metadata_file is not None and metadata_file != recorded_metadata):
+        return False
+    recorded_runs = payload.get("eligible_runs")
+    if recorded_runs is not None and (
+        not isinstance(recorded_runs, list) or any(not isinstance(run, str) for run in recorded_runs)
+    ):
+        return False
+    if eligible_runs is not None and recorded_runs != sorted(eligible_runs):
+        return False
+    bound_runs = set(recorded_runs) if recorded_runs is not None else None
+    validated_steps = declared_steps
+    if stage_settings is not None:
+        validated_steps = [step for step in declared_steps if step in stage_settings]
+        if (
+            not validated_steps
+            or _normalise_prefix(validated_steps) != validated_steps
+            or set(validated_steps) != set(stage_settings)
+            or (required_steps and not required_steps <= set(validated_steps))
+        ):
+            return False
+        recorded_settings = payload.get("stage_settings", {"merge": {}})
+        if not isinstance(recorded_settings, dict) or any(
+            recorded_settings.get(step) != stage_settings[step] for step in validated_steps
+        ):
+            return False
     metadata_inputs = payload.get("metadata_inputs")
     quant_inputs = payload.get("quantification_inputs")
     output_manifest = payload.get("output_manifest")
@@ -1646,21 +1692,24 @@ def is_current_downstream(
         return False
     if not isinstance(output_manifest, dict):
         return False
-    if not _snapshot_matches(work_path, metadata_inputs, kind="metadata"):
+    if len(metadata_inputs) != 2 or not _snapshot_matches(
+        work_path, metadata_inputs, kind="metadata", metadata_file=recorded_metadata
+    ):
         return False
-    current_quant = _quantification_snapshot(work_path, verify_hashes=False)
+    current_quant = _quantification_snapshot(work_path, verify_hashes=False, eligible_runs=bound_runs)
     if current_quant is None:
         return False
     if current_quant != quant_inputs:
-        current_quant = _quantification_snapshot(work_path, verify_hashes=True)
+        current_quant = _quantification_snapshot(work_path, verify_hashes=True, eligible_runs=bound_runs)
         if current_quant != quant_inputs:
             return False
     if int(payload.get("quantified_samples", -1)) != len(quant_inputs):
         return False
     try:
-        if not _output_manifest_matches(work_path, output_manifest, declared_steps):
+        scoped_manifest = {step: output_manifest[step] for step in validated_steps if step in output_manifest}
+        if not _output_manifest_matches(work_path, scoped_manifest, validated_steps):
             return False
-    except OSError, ValueError, TypeError:
+    except (OSError, ValueError, TypeError, AttributeError):
         return False
     return True
 
@@ -1673,6 +1722,9 @@ def write_downstream_provenance(
     quantified_samples: int,
     steps: list[str],
     strict: bool = False,
+    metadata_file: str = "metadata.tsv",
+    eligible_runs: set[str] | None = None,
+    stage_settings: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> Path:
     """Atomically write a resumable downstream checkpoint.
 
@@ -1689,12 +1741,14 @@ def write_downstream_provenance(
         raise ValueError(f"Downstream steps must be a non-empty current step list: {steps!r}")
     if strict and _normalise_prefix(normalised_steps) is None:
         raise ValueError(f"Strict downstream steps must be a current prefix: {steps!r}")
-    metadata_inputs = _metadata_snapshot(work_path, include_hash=True) if strict else []
-    quant_inputs = _quantification_snapshot(work_path, verify_hashes=True) if strict else []
+    if stage_settings is not None and (not strict or set(stage_settings) != set(normalised_steps)):
+        raise ValueError("Effective settings must cover the exact strict downstream prefix")
+    metadata_inputs = _metadata_snapshot(work_path, include_hash=True, metadata_file=metadata_file) if strict else []
+    quant_inputs = _quantification_snapshot(work_path, verify_hashes=True, eligible_runs=eligible_runs) if strict else []
     if quant_inputs is None:
         raise OSError(f"Unable to record current quantification inputs under {work_path}")
     if strict and len(metadata_inputs) != 2:
-        raise OSError(f"Downstream checkpoint requires metadata.tsv and metadata_selected.tsv under {work_path}")
+        raise OSError(f"Downstream checkpoint requires {metadata_file} and metadata_selected.tsv under {work_path}")
     if strict and not quant_inputs:
         raise OSError(f"Downstream checkpoint requires current quantification inputs under {work_path}")
     if strict and quantified_samples != len(quant_inputs):
@@ -1719,7 +1773,7 @@ def write_downstream_provenance(
     # Content-deterministic payload: no wall-clock fields.  Any restart-varying
     # byte would make the sidecar look rewritten on every resume.  Recency
     # lives in the orchestrator log and the progress DB, not here.
-    payload: Mapping[str, Any] = {
+    payload: dict[str, Any] = {
         "schema": DOWNSTREAM_PROVENANCE_SCHEMA,
         "species": species,
         "amalgkit_version": REQUIRED_AMALGKIT_VERSION,
@@ -1734,6 +1788,12 @@ def write_downstream_provenance(
         "quantification_inputs": quant_inputs,
         "output_manifest": output_manifest,
     }
+    if metadata_file != "metadata.tsv":
+        payload["metadata_file"] = metadata_file
+    if eligible_runs is not None:
+        payload["eligible_runs"] = sorted(eligible_runs)
+    if stage_settings is not None:
+        payload["stage_settings"] = stage_settings
     _atomic_write_bytes(destination, _json_document_bytes(payload))
     return destination
 

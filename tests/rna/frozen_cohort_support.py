@@ -15,6 +15,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from metainformant.rna.engine.preflight import PRODUCER_TOOLS
 from metainformant.rna.engine.provenance import write_quant_provenance
 
 COHORT_ID = "cohort-test-20261112"
@@ -39,12 +40,39 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def table_bytes(rows: tuple[tuple[str, int, str], ...] = ROWS) -> bytes:
+def install_fixture_producer_tools(directory: Path) -> Path:
+    """Install local command fixtures for the real producer preflight subprocesses."""
+    directory.mkdir()
+    for name in PRODUCER_TOOLS:
+        tool = directory / name
+        body = "exit 0\n"
+        if name == "kallisto":
+            body = (
+                'case "$1" in\n'
+                '  version) echo "kallisto, version 0.52.0" ;;\n'
+                '  inspect) test -f "$2" ;;\n'
+                '  *) exit 2 ;;\n'
+                'esac\n'
+            )
+        tool.write_text(f"#!/bin/sh\n{body}")
+        tool.chmod(0o755)
+    return directory
+
+
+def table_bytes(
+    rows: tuple[tuple[str, int, str], ...] = ROWS,
+    *,
+    technology: dict[str, tuple[str, str, str]] | None = None,
+) -> bytes:
     """A frozen selection table: CRLF line endings, no quoting, every row sampled and not excluded."""
 
-    lines = ["\t".join(COLUMNS)]
+    columns = COLUMNS if technology is None else (*COLUMNS, "platform", "instrument", "lib_strategy")
+    lines = ["\t".join(columns)]
     for run, bases, layout in rows:
-        lines.append("\t".join(("Test species", run, str(bases), layout, "yes", "no")))
+        fields = ("Test species", run, str(bases), layout, "yes", "no")
+        if technology is not None:
+            fields += technology.get(run, ("", "", ""))
+        lines.append("\t".join(fields))
     return ("\r\n".join(lines) + "\r\n").encode()
 
 
@@ -64,6 +92,7 @@ def build_frozen_source(
     config_bytes: bytes = CONFIG_BYTES,
     index_bytes: bytes = INDEX_BYTES,
     batch_override: dict[str, int] | None = None,
+    technology: dict[str, tuple[str, str, str]] | None = None,
 ) -> FrozenSource:
     """Write a one-species frozen acquisition snapshot in the layout of a committed cohort source."""
 
@@ -71,7 +100,7 @@ def build_frozen_source(
     index = root / "inputs" / SPECIES / "work" / "index" / INDEX_NAME
     table.parent.mkdir(parents=True)
     index.parent.mkdir(parents=True)
-    table.write_bytes(table_bytes(rows))
+    table.write_bytes(table_bytes(rows, technology=technology))
     index.write_bytes(index_bytes)
     tasks: list[dict[str, object]] = []
     for position, (run, bases, layout) in enumerate(rows, start=1):

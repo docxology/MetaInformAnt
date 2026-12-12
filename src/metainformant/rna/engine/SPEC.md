@@ -45,6 +45,11 @@ connection.
   report-only and `migrate_to_cohort()` binds a progress store to a cohort
   without deleting rows. `quant_import.py` imports verified outputs from other
   data roots without ever replacing a destination sample.
+- Frozen producer admission binds each assigned species to its configured
+  reference manifest and exact index digest. The Kallisto executable on the
+  producer's PATH must successfully inspect those bytes within the deadline.
+  A lost, failed, aborted, or timed-out inspection blocks startup regardless
+  of the historical version-drift setting.
 
 ## 🔌 API Definition
 
@@ -62,6 +67,7 @@ connection.
 - `discovery.py`
 - `campaign_lock.py`
 - `cohort_host.py`
+- `finalization.py` binds merge, WSFilter, Finalize and Sanity to the verified eligible-run table and their effective settings. WSFilter mapping-rate settings use percentage points on a 0–100 scale. A downstream override requires a new checkpoint for the changed stage and its descendants.
 - `exclusions.py`
 - `pipeline.py`
 - `preflight.py`
