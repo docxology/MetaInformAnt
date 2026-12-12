@@ -227,6 +227,36 @@ results must declare their role explicitly; unlabeled results are refused
   (`cross_species.compute_fingerprint_stability`; `AnalysisProvenance.random_seed`,
   `.resampling_count`).
 
+## 7.1 Freshness and content identity (quant → merge → finalize)
+
+Downstream reuse and rerun decisions use dependency identity, not file
+modification time alone:
+
+| Stage | Freshness dependencies |
+| --- | --- |
+| quant | configuration `sha256`; reference manifest `sha256` (and, for a frozen cohort, the index `sha256`); abundance-table `sha256`; the quantification contract id; new sidecars also reference `environment_record_sha256` and, under a cohort, `reference_index_sha256`. |
+| merge | `metadata.tsv` and `metadata_selected.tsv` content; every quantification input's content snapshot; the effective `steps.merge` settings; merge output bytes. |
+| finalize | the merge `metadata.tsv` and the upstream stage outputs; the effective `steps.finalize` settings (`norm`, `batch_effect_alg`, `clip_negative`); finalize output bytes. |
+
+`src/metainformant/rna/engine/provenance.py::downstream_freshness` returns
+`{"current": bool, "reason": str | None}`, and the reason is written to the
+finalization log before a stage reruns. `sha256` decides when recorded; a
+timestamp-only change (for example the byte-identical metadata compatibility
+copy from the *Polistes canadensis* campaign, same
+`52fdb6e8…73194b1` digest, newer mtime) matches content and stays current. A
+real content change, a missing output, a count mismatch or a legacy snapshot
+without content digests remains invalid. Timestamps are never rewritten and
+warnings are never globally suppressed.
+
+The Amalgkit 0.16.108 pin (`1d1566638abe32e79ee262193bb88769c3482e76`)
+`stale_output` sanity warnings are computed inside upstream Amalgkit from
+mtimes; MetaInformAnt does not patch them. The upstream gap is: `sanity` must
+compare content/dependency identity (or accept a verified content manifest)
+before emitting `stale_output`. MetaInformAnt's strict
+`.metainformant_downstream_provenance.json` already carries the digests such a
+check would consume (`reference_manifest_sha256`, `config_sha256`,
+`quantification_inputs[].sha256`, `output_manifest[].sha256`).
+
 ## 8. Promotion checklist (descriptive → biological inference)
 
 A descriptive-stage artifact may be promoted to a biological-inference claim

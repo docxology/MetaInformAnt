@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
 import sys
 from pathlib import Path
 
@@ -50,6 +51,65 @@ def _load_tsv_entries(tsv_path: Path) -> list[dict[str, str]]:
             entries.append({"srr_id": srr_id})
     if not entries:
         raise ValueError(f"No srr_id column values found in {tsv_path}")
+    return entries
+
+
+def _validated_text(value: str | None, option: str) -> str | None:
+    """A nonempty, single-line metadata value, or ``None`` when the option was omitted."""
+    if value is None:
+        return None
+    text = value.strip()
+    if not text:
+        raise ValueError(f"{option} must be a nonempty string")
+    if any(ord(character) < 32 or ord(character) == 127 for character in text):
+        raise ValueError(f"{option} must not contain control characters")
+    return text
+
+
+_ACCESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]*")
+
+
+def _individual_srr_entries(values: list[str]) -> list[dict[str, str]]:
+    """Validate and deduplicate explicit ``--srr`` accessions in their original order."""
+    entries: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for value in values:
+        accession = value.strip()
+        if not accession:
+            raise ValueError("--srr accessions must be nonempty")
+        if "," in accession or ";" in accession:
+            raise ValueError("--srr takes one accession per flag; commas are ambiguous")
+        if _ACCESSION.fullmatch(accession) is None:
+            raise ValueError(f"--srr accession has unsupported characters: {accession!r}")
+        if accession in seen:
+            continue
+        seen.add(accession)
+        entries.append({"srr_id": accession})
+    if not entries:
+        raise ValueError("Provide at least one --srr accession")
+    return entries
+
+
+def _record_entries(args: argparse.Namespace) -> list[dict[str, str]]:
+    """Resolve exactly one record input mode and validate its metadata before the DB is opened."""
+    has_tsv = args.tsv is not None
+    has_srr = bool(args.srr)
+    if has_tsv and has_srr:
+        raise ValueError("Provide exactly one of --tsv or --srr, not both")
+    if not has_tsv and not has_srr:
+        raise ValueError("Provide exactly one of --tsv or --srr")
+    entries = _load_tsv_entries(args.tsv) if has_tsv else _individual_srr_entries(args.srr)
+    reason_code = _validated_text(args.reason_code, "--reason-code") or "permanent_drop"
+    if reason_code not in EXCLUSION_REASON_CODES:
+        raise ValueError(
+            f"Invalid exclusion reason code '{reason_code}'. Must be one of {sorted(EXCLUSION_REASON_CODES)}"
+        )
+    reason_detail = _validated_text(args.reason_detail, "--reason-detail")
+    recorded_by = _validated_text(args.recorded_by, "--recorded-by")
+    for entry in entries:
+        entry["reason_code"] = reason_code
+        entry["reason_detail"] = reason_detail
+        entry["recorded_by"] = recorded_by
     return entries
 
 
@@ -102,23 +162,21 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for exclusion recording and inspection."""
     args = _parser().parse_args(argv)
+    # Input and metadata validation happens before ProgressDB is constructed:
+    # an invalid or ambiguous command must not create or mutate the database.
+    entries: list[dict[str, str]] | None = None
+    if args.command == "record":
+        try:
+            entries = _record_entries(args)
+        except (OSError, UnicodeError, csv.Error, ValueError) as exc:
+            logger.error(str(exc))
+            return 2
     db = ProgressDB(_resolve_db_path(args.data_root, args.db))
     try:
         if args.command == "record":
-            if bool(args.tsv) == bool(args.srr):
-                logger.error("Provide exactly one of --tsv or --srr")
-                return 2
-            try:
-                entries = _load_tsv_entries(args.tsv)
-            except ValueError as exc:
-                logger.error(str(exc))
-                return 2
-            for entry in entries:
-                entry["reason_code"] = args.reason_code
-                entry["reason_detail"] = args.reason_detail
-                entry["recorded_by"] = args.recorded_by
+            assert entries is not None
             recorded = db.record_exclusions(args.species, entries)
-            print(f"recorded {recorded} exclusions for {args.species} ({args.reason_code})")
+            print(f"recorded {recorded} exclusions for {args.species} ({entries[0]['reason_code']})")
         elif args.command == "list":
             rows = db.get_exclusions(args.species)
             for row in rows:

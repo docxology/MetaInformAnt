@@ -34,7 +34,7 @@ from metainformant.rna.engine.provenance import (
     _atomic_write_bytes,
     build_species_reuse_context,
     digest_file,
-    is_current_downstream,
+    downstream_freshness,
     write_downstream_provenance,
 )
 from metainformant.rna.engine.species import configured_species, resolve_species_work_dir, species_directory_candidates
@@ -249,9 +249,12 @@ def _run_species(
             "eligible_runs": runs,
             "stage_settings": prior,
         }
-        if not rebuilt and is_current_downstream(work, required, species=species, config_path=config, **evidence):
+        freshness = downstream_freshness(work, required, species=species, config_path=config, **evidence)
+        if not rebuilt and freshness["current"]:
             _report(f"  {step.upper()} current; reusing checkpoint.", log)
         else:
+            if not rebuilt and freshness["reason"]:
+                _report(f"  {step.upper()} will rerun: {freshness['reason']}", log)
             command = stage_command(step, work, metadata, threads, settings[step])
             command[0] = str(Path(sys.executable).with_name("amalgkit"))
             _report(f"  {step.upper()} effective settings: {json.dumps(settings[step], sort_keys=True)}", log)

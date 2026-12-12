@@ -19,6 +19,8 @@ created.
 | `campaign_lock.py` | One `flock` writer per data root (`<root>/.campaign.flock`): launcher, producer, finalization, import, migration and seal exclude each other, and a launcher's producer and finalization passes inherit its lock; `status`/`run` CLI; producer exit codes |
 | `producer_stop.py` | Graceful SIGINT/SIGTERM/SIGHUP stop (`ProducerStop`): stops admitting work, cancels queued tasks, and terminates the producer's child process groups before the writer lock is released |
 | `preflight.py` | Mandatory producer preflight (data-root probe, tools, Kallisto compatibility and frozen-index inspection, free-space floors, optional reuse dry-run) |
+| `tool_environment.py` | Durable campaign environment record: resolved executable SHA-256, version, platform/arch, package source/build, wrapper chain and underlying executable (or explicit unknown), plus a path-free summary for quantification sidecars |
+| `tool_diagnostics.py` | Bounded, credential-redacted subprocess failure records (command, return code, signal, excerpts, stage, accession, log reference) and the progress-database message that points to them |
 | `process_observation.py` | Native confirmed absence/zombie checks for recovery observers; live or denied processes remain unresolved |
 | `progress_db.py` | Concurrent-safe SQLite sample state, exclusions, resume queries, and frozen-cohort migration |
 | `cohort.py` | Frozen cohort definition (`COHORT.json`), install, hash verification, producer task tables |
@@ -99,7 +101,15 @@ created.
   environment checks without probing writes to the data root.
   A start-of-run preflight prevents the observed 2026-09-03 failure class in
   which a producer without external-volume write access failed thousands of
-  tasks before its first successful write.
+  tasks before its first successful write. After it passes, the producer
+  writes `.metainformant_environment.json` at the data root
+  (`tool_environment.write_campaign_environment_record`): resolved executable
+  bytes and SHA-256, version, platform/architecture, package build/source,
+  wrapper chain and underlying executable (or an explicit `unknown`) for every
+  producer tool. New quantification sidecars reference
+  `environment_record_sha256` and, in cohort mode, `reference_index_sha256`
+  without entering the quantification contract, so legacy sidecars stay
+  current.
   Startup then returns every `downloading`/`downloaded`/`quantifying` row and
   every environment-class failure to `pending` (no age threshold), keeps
   `permanent_drop` rows excluded and runs the reuse dry-run: it classifies a
@@ -121,7 +131,17 @@ created.
 - An environment circuit breaker stops admitting samples after
   `AMALGKIT_ENV_FAILURE_TRIP` (default 5) consecutive EPERM, EACCES, EROFS,
   ENXIO or ENOSPC failures under the data root; those rows stay `pending`
-  with an `environment-deferred[...]` note. The summary's `exit_code`, which
+  with an `environment-deferred[...]` note. A signal exit is not treated as
+  environmental by itself: after `AMALGKIT_ENV_SIGNAL_CORROBORATION_TRIP`
+  (default 2) independent samples share the same structured failure signature
+  (stage, executable identity, class, normalized causal error), the breaker
+  trips for a `corroborated-signal[...]` failure, leaves the current row
+  pending and keeps prior history. Isolated signals continue through ordinary
+  transient retry handling. `tool_diagnostics.ToolFailureRecorder` keeps
+  bounded, credential-redacted JSON records (command, return code, signal,
+  bounded output, stage, accession and log reference) under
+  `<log_dir>/tool_failures/`, referenced from the progress database message.
+  The summary's `exit_code`, which
   `scripts/rna/run_all_species.py` and `process_species.py` exit with, is
   `0` (drained: every scheduled task, and in cohort mode every cohort row,
   quantified or permanently excluded; without a cohort quarantined and held
@@ -177,6 +197,10 @@ created.
 - `plan_workflow()` resolves the fixed per-species chain:
   `metadata → select → getfastq → integrate → quant → merge → wsfilter → finalize → sanity`.
 - `provenance.py` rejects missing, stale, or hash-mismatched receipts.
+  `downstream_freshness` compares recorded content digests (and legacy
+  timestamps only when no digest exists), so a byte-identical metadata copy
+  with a newer mtime does not recommend a rerun; a real content change or a
+  missing output still does.
 - `durable_quant.py` locks validated per-sample outputs into a content-addressed
   directory store (`quant_storage.DirectoryStore`) and restores them after
   verification. See [the durable quantification guide](../../../../docs/rna/DURABLE_QUANT.md).

@@ -249,6 +249,17 @@ def _process_streaming_sample(
                     else:
                         command_args = [str(item) for item in command]
                     try:
+                        from metainformant.rna.amalgkit.sra_environment import resolve_data_root
+                        from metainformant.rna.engine.tool_environment import (
+                            compact_environment_summary,
+                            environment_record_digest,
+                            read_environment_record,
+                        )
+
+                        try:
+                            environment_record = read_environment_record(resolve_data_root())
+                        except (OSError, ValueError):
+                            environment_record = None
                         write_quant_provenance(
                             sample_dir,
                             species=(config.species_list[0] if config.species_list else "unknown"),
@@ -260,6 +271,16 @@ def _process_streaming_sample(
                             ),
                             command=command_args,
                             quantification_file=abundance_file,
+                            environment_record_sha256=(
+                                environment_record_digest(environment_record)
+                                if environment_record is not None
+                                else None
+                            ),
+                            environment=(
+                                compact_environment_summary(environment_record)
+                                if environment_record is not None
+                                else None
+                            ),
                         )
                     except (OSError, TypeError, ValueError) as exc:
                         step_res.return_code = 1

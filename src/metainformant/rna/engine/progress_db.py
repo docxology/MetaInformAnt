@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import calendar
 import concurrent.futures
+import hashlib
 import json
 import math
 import os
@@ -78,6 +79,22 @@ SAMPLE_ERROR_CLASSES: dict[str, str] = {
     "transfer_all_sources_failed": "Download Failed (all sources",
     "extraction_timeout": "fasterq-dump timeout",
     "quantification_timeout": "Quant timeout",
+    "quantification_stall": "Quant stalled",
+    # A subprocess terminated by a signal. These markers describe the termination, not its cause:
+    # SIGABRT/SIGSEGV may be the sample, the executable, the index or the runtime. The circuit breaker
+    # only treats repeated matching signatures as systemic evidence (issue #219).
+    "quantification_signal_abort": "terminated by signal SIGABRT",
+    "quantification_signal_segv": "terminated by signal SIGSEGV",
+    "quantification_signal_other": "terminated by signal SIG",
+    # A shell wrapper reports 128 + signal instead of Python's negative wait status.
+    "quantification_signal_shell_abort": "exit status 134",
+    "quantification_signal_shell_segv": "exit status 139",
+    # Python's subprocess error text when an *inner* tool (Amalgkit's Kallisto
+    # child) died by signal. The outer process may still exit 1; the text is
+    # the only signal evidence that crosses that boundary.
+    "quantification_subprocess_signal_abort": "died with <Signals.SIGABRT",
+    "quantification_subprocess_signal_segv": "died with <Signals.SIGSEGV",
+    "quantification_subprocess_signal_other": "died with <Signals.SIG",
     # Amalgkit 0.16.60 and the 0.16.108 pin (quant.py) both report a failed kallisto run as
     # "kallisto quant failed with exit code 1 for <run>.".
     "quantification_kallisto_exit_1": "kallisto quant failed with exit code 1",
@@ -115,6 +132,20 @@ RETRYABLE_ENVIRONMENT_CLASSES = frozenset(
     }
 )
 """Failure classes caused by the producer's host (EPERM, EACCES, EROFS, ENOSPC, ENXIO, ENOENT), not by the sample."""
+
+SIGNAL_ERROR_CLASSES = frozenset(
+    {
+        "quantification_signal_abort",
+        "quantification_signal_segv",
+        "quantification_signal_other",
+        "quantification_signal_shell_abort",
+        "quantification_signal_shell_segv",
+        "quantification_subprocess_signal_abort",
+        "quantification_subprocess_signal_segv",
+        "quantification_subprocess_signal_other",
+    }
+)
+"""Signal terminations. Transient by default: corroboration, not the signal alone, decides whether the host is sick."""
 
 TRANSFER_RESET_CLASSES = frozenset({"transfer_all_sources_failed"})
 """Transfer failures: possibly per-sample, reset only on explicit request."""
@@ -381,6 +412,31 @@ def classify_sample_error(error: str | None) -> str:
                 continue
             return class_name
     return "unclassified"
+
+
+_FAILURE_SIGNATURE = re.compile(r"failure-signature=([0-9a-f]{64})")
+_ACCESSION_TOKEN = re.compile(r"\b(?:SRR|ERR|DRR)[0-9]+\b")
+
+
+def stored_failure_signature(error: str | None) -> str | None:
+    """The durable signature of a structured failure message.
+
+    New messages carry ``failure-signature=<sha256>`` from
+    :mod:`metainformant.rna.engine.tool_diagnostics`. Historical messages
+    without one are normalized (accession tokens removed) and hashed with
+    their class, so old failure history still takes part in corroboration
+    without pretending it has structured evidence it lacks.
+    """
+
+    if not error:
+        return None
+    match = _FAILURE_SIGNATURE.search(error)
+    if match is not None:
+        return match.group(1)
+    normalized = _ACCESSION_TOKEN.sub("<accession>", error)
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    payload = f"{classify_sample_error(error)}|{normalized}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 _SCHEMA = """
@@ -1104,6 +1160,44 @@ class ProgressDB:
             # Stored at whole-second resolution; report what a later start will read.
             "next_attempt_at": _utc_epoch(_utc_text(next_attempt)) if next_attempt is not None else None,
         }
+
+    def defer_corroborated_signal_failures(self, signature: str, failure_class: str) -> int:
+        """Return rows with one corroborated signal signature to ``pending`` without a backoff.
+
+        The failure history (error text and attempt count) stays recorded, but
+        the row no longer waits out a transient backoff after the shared
+        executable/runtime problem is fixed. Only rows whose message carries
+        the exact structured signature are touched; sample-specific signals
+        keep ordinary retry handling. Call it only under the campaign writer
+        lock.
+        """
+
+        if re.fullmatch(r"[0-9a-f]{64}", signature) is None:
+            raise ValueError("corroborated signal signature must be a full sha256")
+        if failure_class not in SIGNAL_ERROR_CLASSES:
+            raise ValueError(f"not a signal failure class: {failure_class}")
+        prefix = f"environment-deferred[corroborated-signal:{failure_class}]: "
+        with self._lock:
+            self._ensure_retry_columns_locked()
+            rows = self._conn.execute(
+                "SELECT species, srr_id, error FROM samples WHERE state = 'failed' AND error LIKE ?",
+                (f"%failure-signature={signature}%",),
+            ).fetchall()
+            updates = []
+            for species, srr_id, error in rows:
+                text = error or ""
+                message = text if text.startswith(prefix) else prefix + text[:500]
+                updates.append((failure_class, message, species, srr_id))
+            if updates:
+                self._conn.executemany(
+                    "UPDATE samples SET state = 'pending', next_attempt_at = NULL, last_error_class = ?, "
+                    "error = ?, updated_at = datetime('now') WHERE species = ? AND srr_id = ?",
+                    updates,
+                )
+                self._conn.commit()
+        if updates:
+            logger.info("Deferred %d corroborated %s signal failures to pending", len(updates), failure_class)
+        return len(updates)
 
     def release_retry_holds(
         self,

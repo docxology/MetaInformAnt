@@ -76,12 +76,14 @@ from metainformant.rna.engine.progress_db import (
     GATE_HELD,
     NON_ENVIRONMENT_OS_ERROR,
     RETRYABLE_ENVIRONMENT_CLASSES,
+    SIGNAL_ERROR_CLASSES,
     ProgressDB,
     ReconcileScope,
     RetryPolicy,
     RetryRecord,
     classify_sample_error,
     retry_gate,
+    stored_failure_signature,
 )
 from metainformant.rna.engine.provenance import (
     QUANT_STATUS_CURRENT,
@@ -108,6 +110,18 @@ from metainformant.rna.engine.raw_cleanup import (
 )
 from metainformant.rna.engine.reference_digest import IndexDigestCache, file_signature
 from metainformant.rna.engine.species import resolve_species_work_dir
+from metainformant.rna.engine.tool_diagnostics import (
+    ToolFailureRecorder,
+    bounded_append,
+    bounded_text,
+    redact_credentials,
+)
+from metainformant.rna.engine.tool_environment import (
+    compact_environment_summary,
+    environment_record_digest,
+    executable_summary,
+    write_campaign_environment_record,
+)
 from metainformant.rna.retrieval import process_groups
 from metainformant.rna.retrieval.ena_downloader import (
     ENADownloader,
@@ -157,6 +171,9 @@ _SRA_VALIDATION_SCHEMA = 1
 RECONCILE_SCOPE_REVISION = "reconcile.v1"
 # Consecutive environment-class failures (EPERM, EACCES, EROFS, ENXIO, ENOSPC) that stop admission of new work.
 DEFAULT_ENVIRONMENT_FAILURE_TRIP = 5
+# Independent samples with the same structured signal-failure signature that stop admission. Signals are
+# corroborated, never treated as environmental on their own (SIGABRT/SIGSEGV can be one bad sample).
+DEFAULT_SIGNAL_CORROBORATION_TRIP = 2
 _ENVIRONMENT_ERRNO_CLASSES = {
     errno.EPERM: "environment_write_denied",
     errno.EACCES: "environment_access_denied",
@@ -239,24 +256,48 @@ def data_root_unavailable(data_root: Path) -> str | None:
 
 
 class EnvironmentCircuitBreaker:
-    """Stops admission after ``threshold`` consecutive environment-class failures.
+    """Stops admission on corroborated environmental or signal failures.
 
     A lost volume permission or a dropped USB volume fails every remaining
     sample within minutes (2026-09-03: 6,173 rows). Rows hit by an environment
     failure go back to ``pending``; after ``threshold`` in a row no new work is
     admitted, in-flight work drains, and the producer exits with
     ``EXIT_ENVIRONMENT`` so the operator fixes the host instead of the cohort.
+
+    A signal exit (``SIGABRT``, ``SIGSEGV``) is not treated as environmental by
+    itself: signals are also how one malformed sample or transcript ends. The
+    breaker corroborates them instead: independent samples whose structured
+    failure signatures match (same stage, executable identity, class and
+    normalized causal error) trip a separate, lower ``corroboration_threshold``
+    (``AMALGKIT_ENV_SIGNAL_CORROBORATION_TRIP``, default 2). A success or an
+    unrelated failure breaks the chain, so isolated sample-specific signals
+    keep ordinary transient retry handling.
     """
 
-    def __init__(self, threshold: int) -> None:
+    def __init__(self, threshold: int, *, corroboration_threshold: int = 2) -> None:
         if threshold < 1:
             raise ValueError("environment failure threshold must be at least 1")
+        if corroboration_threshold < 2:
+            raise ValueError("signal corroboration threshold must be at least 2")
         self.threshold = threshold
+        self.corroboration_threshold = corroboration_threshold
         self.consecutive = 0
         self.total = 0
+        self.signal_total = 0
+        self.signal_consecutive = 0
         self.tripped = False
-        self.events: list[dict[str, str]] = []
+        self.trip_reason: str | None = None
+        self.events: list[dict[str, Any]] = []
+        self.signature_counts: dict[str, int] = {}
+        self.signatures: dict[str, dict[str, Any]] = {}
         self._lock = threading.Lock()
+
+    def _trip_locked(self, reason: str) -> bool:
+        if self.tripped:
+            return False
+        self.tripped = True
+        self.trip_reason = reason
+        return True
 
     def record_environment_failure(self, failure_class: str, detail: str) -> bool:
         """Count one environment failure; return True when this one trips the breaker."""
@@ -264,25 +305,77 @@ class EnvironmentCircuitBreaker:
         with self._lock:
             self.consecutive += 1
             self.total += 1
-            self.events.append({"class": failure_class, "detail": detail[:300]})
-            del self.events[: -self.threshold * 2]
-            if not self.tripped and self.consecutive >= self.threshold:
-                self.tripped = True
-                return True
+            self.events.append({"kind": "environment", "class": failure_class, "detail": detail[:300]})
+            del self.events[: -max(self.threshold, self.corroboration_threshold) * 2]
+            if self.consecutive >= self.threshold:
+                return self._trip_locked(f"environment:{failure_class}")
+            return False
+
+    def record_signal_failure(self, failure_class: str, signature: str, detail: str) -> bool:
+        """Count one signal failure and corroborate matching signatures across samples.
+
+        Returns True when this one trips the breaker. The environment streak is
+        reset (a signal is not an environment-class failure), while the signal
+        streak advances only on the same signature.
+        """
+
+        with self._lock:
+            self.consecutive = 0
+            self.signal_total += 1
+            self.signal_consecutive += 1
+            count = self.signature_counts.get(signature, 0) + 1
+            self.signature_counts[signature] = count
+            entry = self.signatures.setdefault(
+                signature,
+                {"class": failure_class, "count": 0, "consecutive": 0, "examples": []},
+            )
+            entry["count"] += 1
+            entry["consecutive"] = count
+            entry["examples"].append(detail[:300])
+            del entry["examples"][:-5]
+            self.events.append(
+                {"kind": "signal", "class": failure_class, "signature": signature, "detail": detail[:300]}
+            )
+            del self.events[: -max(self.threshold, self.corroboration_threshold) * 2]
+            if count >= self.corroboration_threshold:
+                return self._trip_locked(f"signal_corroboration:{failure_class}")
             return False
 
     def record_other_outcome(self) -> None:
+        """A success or a non-signal failure: no environment or signal streak survives it."""
+
         with self._lock:
             self.consecutive = 0
+            self.signal_consecutive = 0
+            self.signature_counts.clear()
+            for entry in self.signatures.values():
+                entry["consecutive"] = 0
 
     def state(self) -> dict[str, Any]:
         with self._lock:
+            corroborated = sorted(
+                (
+                    {
+                        "signature": signature,
+                        "class": entry["class"],
+                        "count": entry["count"],
+                        "consecutive": entry.get("consecutive", 0),
+                    }
+                    for signature, entry in self.signatures.items()
+                ),
+                key=lambda item: (-item["count"], item["signature"]),
+            )
             return {
                 "threshold": self.threshold,
+                "corroboration_threshold": self.corroboration_threshold,
                 "tripped": self.tripped,
+                "trip_reason": self.trip_reason,
                 "consecutive": self.consecutive,
                 "environment_failures": self.total,
+                "signal_consecutive": self.signal_consecutive,
+                "signal_failures": self.signal_total,
                 "recent": list(self.events[-self.threshold :]),
+                "corroborated_signatures": corroborated[:5],
             }
 
 
@@ -3116,6 +3209,10 @@ class StreamingPipelineOrchestrator:
         self.config_dir = Path(config_dir)
         self.log_dir = Path(log_dir)
         self.log_dir.mkdir(parents=True, exist_ok=True)
+        self._tool_failures = ToolFailureRecorder(self.log_dir / "tool_failures")
+        # Written once by the campaign preflight; every new quantification sidecar references its digest.
+        self.environment_record: dict[str, Any] | None = None
+        self.environment_record_path: Path | None = None
 
         # SQLite progress database
         self.db = ProgressDB(db_path) if db_path else ProgressDB()
@@ -4456,12 +4553,47 @@ class StreamingPipelineOrchestrator:
         scratch_root = scratch_context[1] if scratch_context else None
 
         log_path = self.log_dir / f"{species_name}_quant.log"
+        environment_digest = (
+            environment_record_digest(self.environment_record) if self.environment_record is not None else None
+        )
+        environment_summary = (
+            compact_environment_summary(self.environment_record) if self.environment_record is not None else None
+        )
+        executable_identity = (
+            executable_summary(self.environment_record, "kallisto")
+            or executable_summary(self.environment_record, "amalgkit")
+            or run_cmd[0]
+        )
+
+        def record_failure(**details: Any) -> dict[str, Any]:
+            try:
+                record = self._tool_failures.record(
+                    stage="quant",
+                    species=species_name,
+                    accession=srr_id,
+                    command=run_cmd,
+                    executable_identity=executable_identity,
+                    log_path=log_path,
+                    log_dir=self.log_dir,
+                    **details,
+                )
+            except OSError as error:
+                logger.error("Cannot write quantification diagnostics for %s %s: %s", species_name, srr_id, error)
+                return {"message": f"Quantification failed: diagnostics unavailable ({error})"}
+            logger.error("Quantification diagnostics %s %s: %s", species_name, srr_id, record["message"])
+            return record
+
+        def timeout_text(value: object) -> str:
+            if isinstance(value, bytes):
+                return value.decode("utf-8", "replace")
+            return str(value or "")
 
         try:
-            with open(log_path, "a") as log_f:
-                log_f.write(
-                    f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] Quant batch {batch_index} START: {' '.join(run_cmd)}\n"
-                )
+            bounded_append(
+                log_path,
+                f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] Quant batch {batch_index} START: "
+                f"{redact_credentials(' '.join(run_cmd))}\n",
+            )
 
             quant_output_dirs = [work_dir / "quant" / srr_id]
             if scratch_root is not None:
@@ -4473,14 +4605,14 @@ class StreamingPipelineOrchestrator:
                 stall_timeout=self.quant_stall_timeout_seconds,
             )
 
-            with open(log_path, "a") as log_f:
-                log_f.write(
-                    f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Quant batch {batch_index} END (Exit {result.returncode})\n"
-                )
-                if result.stdout:
-                    log_f.write(f"-- STDOUT --\n{result.stdout}\n")
-                if result.stderr:
-                    log_f.write(f"-- STDERR --\n{result.stderr}\n")
+            bounded_append(
+                log_path,
+                f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] Quant batch {batch_index} END (Exit {result.returncode})\n",
+            )
+            if result.stdout:
+                bounded_append(log_path, f"-- STDOUT --\n{bounded_text(result.stdout, 32768)}\n")
+            if result.stderr:
+                bounded_append(log_path, f"-- STDERR --\n{bounded_text(result.stderr, 32768)}\n")
 
             if result.returncode == 0:
                 if scratch_root is not None and not self._promote_local_quant_output(work_dir, srr_id, scratch_root):
@@ -4504,6 +4636,11 @@ class StreamingPipelineOrchestrator:
                         command=run_cmd,
                         reference_manifest_path=reference_manifest if reference_manifest.exists() else None,
                         quantification_file=quantification_file,
+                        environment_record_sha256=environment_digest,
+                        environment=environment_summary,
+                        reference_index_sha256=(
+                            cohort_context.expectation(srr_id).reference_index_sha256 if cohort_context is not None else None
+                        ),
                     )
                 except OSError as exc:
                     return False, f"Unable to write current-method provenance: {exc}"
@@ -4518,36 +4655,35 @@ class StreamingPipelineOrchestrator:
                         return False, f"Unable to bind the output to cohort {cohort_context.cohort_id}: {exc}"
                 return True, None
 
-            # Extract meaningful error from amalgkit output
-            error_msg = "Quantification Failed"
-            for line in (result.stdout + result.stderr).splitlines():
-                line_lower = line.strip().lower()
-                if any(
-                    kw in line_lower for kw in ["error", "exiting", "no sample", "not found", "failed", "exception"]
-                ):
-                    error_msg = line.strip()[:120]
-                    break
-            return False, error_msg
+            failure = record_failure(
+                returncode=result.returncode,
+                stdout=result.stdout or "",
+                stderr=result.stderr or "",
+            )
+            return False, failure["message"]
         except subprocess.TimeoutExpired as exc:
             stalled = exc.output == b"stalled"
             label = "Quant stalled" if stalled else "Quant timeout"
-            logger.error(
-                "%s batch %s after %s",
-                label,
-                batch_index,
-                _format_duration(self.quant_stall_timeout_seconds if stalled else self.quant_timeout_seconds),
+            duration = self.quant_stall_timeout_seconds if stalled else self.quant_timeout_seconds
+            logger.error("%s batch %s after %s", label, batch_index, _format_duration(duration))
+            bounded_append(log_path, f"{'STALL' if stalled else 'TIMEOUT'} detected for batch {batch_index}\n")
+            failure = record_failure(
+                timed_out=True,
+                stalled=stalled,
+                timeout_seconds=float(duration),
+                stdout=timeout_text(exc.output),
+                stderr=timeout_text(exc.stderr),
             )
-            with open(log_path, "a") as log_f:
-                log_f.write(f"{'STALL' if stalled else 'TIMEOUT'} detected for batch {batch_index}\n")
-            if stalled:
-                stall_desc = _format_duration(self.quant_stall_timeout_seconds)
-                return False, f"Quant stalled (no output growth for {stall_desc})"
-            return False, f"Quant timeout (>{_format_duration(self.quant_timeout_seconds)})"
+            return False, failure["message"]
+        except FileNotFoundError as exc:
+            logger.error("Quant executable is missing for batch %s: %s", batch_index, exc)
+            failure = record_failure(exception=exc)
+            return False, failure["message"]
         except Exception as e:
-            logger.error(f"Quant exception batch {batch_index}: {e}")
-            with open(log_path, "a") as log_f:
-                log_f.write(f"EXCEPTION: {e}\n")
-            return False, f"Exception: {e}"
+            logger.error("Quant exception batch %s: %s", batch_index, e)
+            bounded_append(log_path, f"EXCEPTION: {redact_credentials(str(e))}\n")
+            failure = record_failure(exception=e)
+            return False, failure["message"]
         finally:
             if scratch_root is not None:
                 self._cleanup_local_quant_workspace(scratch_root)
@@ -5859,8 +5995,13 @@ class StreamingPipelineOrchestrator:
         ``AMALGKIT_ENV_FAILURE_TRIP`` (default 5) consecutive environment-class
         failures (EPERM, EACCES, EROFS, ENXIO, ENOSPC) stop admission; those
         rows stay ``pending`` and the summary's ``exit_code`` is
-        ``EXIT_ENVIRONMENT`` (69). Otherwise ``exit_code`` is ``EXIT_OK`` (0)
-        when no scheduled task is left retryable and ``EXIT_RETRYABLE`` (75)
+        ``EXIT_ENVIRONMENT`` (69). Signal exits are not environmental by
+        themselves: ``AMALGKIT_ENV_SIGNAL_CORROBORATION_TRIP`` (default 2)
+        independent samples with the same structured failure signature
+        (stage, executable identity, class, normalized causal error) trip the
+        same breaker, while isolated signals keep transient retry handling.
+        Otherwise ``exit_code`` is ``EXIT_OK`` (0) when no scheduled task is
+        left retryable and ``EXIT_RETRYABLE`` (75)
         when the same command should be run again (``next_attempt_due_at`` in
         the summary says when backed-off work becomes due). The WAL is
         checkpointed at exit.
@@ -6160,6 +6301,11 @@ class StreamingPipelineOrchestrator:
             preflight_facts.update(run_campaign_preflight(
                 data_root, kallisto_quant_dirs=quant_dirs, kallisto_index_paths=index_paths
             ))
+            try:
+                self.environment_record, self.environment_record_path = write_campaign_environment_record(data_root)
+            except (OSError, ValueError) as exc:
+                raise PreflightError(f"Cannot write the campaign environment record under {data_root}: {exc}") from exc
+            preflight_facts["environment_record_sha256"] = environment_record_digest(self.environment_record)
         except PreflightError as exc:
             logger.error("Campaign preflight failed; refusing to start the producer.\n%s", exc)
             raise
@@ -6257,7 +6403,15 @@ class StreamingPipelineOrchestrator:
                 os.environ.get("AMALGKIT_ENV_FAILURE_TRIP"),
                 DEFAULT_ENVIRONMENT_FAILURE_TRIP,
                 "AMALGKIT_ENV_FAILURE_TRIP",
-            )
+            ),
+            corroboration_threshold=max(
+                2,
+                _resource_int(
+                    os.environ.get("AMALGKIT_ENV_SIGNAL_CORROBORATION_TRIP"),
+                    DEFAULT_SIGNAL_CORROBORATION_TRIP,
+                    "AMALGKIT_ENV_SIGNAL_CORROBORATION_TRIP",
+                ),
+            ),
         )
         execution_started = time.monotonic()
         completed = 0
@@ -6473,6 +6627,44 @@ class StreamingPipelineOrchestrator:
                         failure_class,
                     )
 
+            def defer_for_corroborated_signal(
+                task: Dict[str, Any], failure_class: str, signature: str, detail: str
+            ) -> None:
+                """A corroborated signal failure leaves the matching rows pending and stops admission.
+
+                Prior samples with the same signature lose their transient
+                backoff (their attempts and error text stay recorded), and the
+                current row is not charged another attempt: the evidence says
+                the shared tool/runtime/index failed, not this sample.
+                """
+
+                nonlocal environment_deferred
+                srr = task["srr"]
+                sp = task["species_name"]
+                message = f"environment-deferred[corroborated-signal:{failure_class}]: {detail[:500]}"
+                deferred = 0
+                try:
+                    deferred = self.db.defer_corroborated_signal_failures(signature, failure_class)
+                except Exception as db_error:  # noqa: BLE001 - the DB may live on the volume that just failed
+                    logger.error("Cannot defer corroborated signal rows: %s", db_error)
+                    try:
+                        self.db.set_state(sp, srr, "pending", error=message)
+                        deferred = 1
+                    except Exception:  # noqa: BLE001 - the DB may be gone entirely
+                        logger.error("Cannot record %s %s as pending either", sp, srr)
+                environment_deferred += max(1, deferred)
+                logger.critical(
+                    "Environment circuit breaker tripped after %d independent samples matched a %s signal failure "
+                    "(last: %s/%s). No new samples are admitted; in-flight samples drain, completed quantifications "
+                    "and raw inputs are preserved, and the affected rows stay pending. Fix the executable, runtime or "
+                    "reference index, then rerun the same command; history is kept in %s.",
+                    breaker.corroboration_threshold,
+                    failure_class,
+                    sp,
+                    srr,
+                    self._tool_failures.directory,
+                )
+
             def environment_class_for(failure: BaseException | str | None) -> str | None:
                 found = environment_failure_class(failure, data_root)
                 if found is None and failure is not None:
@@ -6568,11 +6760,25 @@ class StreamingPipelineOrchestrator:
                     )
                     return
                 if not res["quantified"] and res.get("error"):
-                    failure_class = environment_class_for(str(res["error"]))
+                    error_text = str(res["error"])
+                    failure_class = environment_class_for(error_text)
                     if failure_class is not None:
-                        defer_for_environment(task, failure_class, str(res["error"]))
+                        defer_for_environment(task, failure_class, error_text)
                         return
-                breaker.record_other_outcome()
+                    signal_class = classify_sample_error(error_text)
+                    if signal_class in SIGNAL_ERROR_CLASSES:
+                        signature = stored_failure_signature(error_text)
+                        if signature is not None and breaker.record_signal_failure(
+                            signal_class, signature, f"{sp}/{srr}: {error_text}"
+                        ):
+                            defer_for_corroborated_signal(task, signal_class, signature, error_text)
+                            return
+                        if signature is None:
+                            breaker.record_other_outcome()
+                    else:
+                        breaker.record_other_outcome()
+                else:
+                    breaker.record_other_outcome()
                 if res["quantified"]:
                     successful += 1
                     quantified_by_species[sp] += 1
@@ -6996,6 +7202,12 @@ class StreamingPipelineOrchestrator:
             "throughput": dict(throughput or {}),
             "resource_profile": resource_profile.as_dict() if resource_profile is not None else None,
             "breaker": breaker.state(),
+            "environment": {
+                "record_sha256": (
+                    environment_record_digest(self.environment_record) if self.environment_record is not None else None
+                ),
+                "record_path": str(self.environment_record_path) if self.environment_record_path else None,
+            },
             "startup": dict(startup),
             "database_error": database_error,
             "discovery_seconds": round(discovery_seconds, 1),
