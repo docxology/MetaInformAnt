@@ -495,6 +495,52 @@ def _metadata_snapshot(
     return records
 
 
+def _plain_record_lists_match(
+    recorded: Sequence[Mapping[str, Any]], current: Sequence[Mapping[str, Any]]
+) -> bool:
+    """Whether path, size and mtime agree for every record; commodity timestamps are only a fast path."""
+
+    if len(recorded) != len(current):
+        return False
+    for expected, actual in zip(recorded, current, strict=True):
+        if expected.get("path") != actual.get("path") or expected.get("size") != actual.get("size"):
+            return False
+        if expected.get("mtime_ns") != actual.get("mtime_ns"):
+            return False
+        # The no-hash snapshot carries status/version evidence too. A digest is
+        # compared only when both sides carry one; otherwise it is rehashed below.
+        for key in set(expected) | set(actual):
+            if key == "sha256" and ("sha256" not in expected or "sha256" not in actual):
+                continue
+            if expected.get(key) != actual.get(key):
+                return False
+    return True
+
+
+def _content_record_lists_match(
+    recorded: Sequence[Mapping[str, Any]], verified: Sequence[Mapping[str, Any]]
+) -> bool:
+    """Whether content identity agrees, ignoring mtime when the recorded digest is available.
+
+    A byte-identical metadata copy created after quantification (the observed
+    #223 `stale_output` cause) changes only ``mtime_ns``; a real content change
+    changes ``sha256``. Legacy records without a digest keep the conservative
+    mtime comparison -- absence of content identity is never treated as proof
+    that nothing changed.
+    """
+
+    if len(recorded) != len(verified):
+        return False
+    for expected, actual in zip(recorded, verified, strict=True):
+        digest = expected.get("sha256")
+        for key in set(expected) | set(actual):
+            if key == "mtime_ns" and isinstance(digest, str):
+                continue
+            if expected.get(key) != actual.get(key):
+                return False
+    return True
+
+
 def _snapshot_matches(
     work_path: Path,
     recorded: list[dict[str, Any]],
@@ -502,7 +548,7 @@ def _snapshot_matches(
     kind: str,
     metadata_file: str = "metadata.tsv",
 ) -> bool:
-    """Compare a recorded snapshot cheaply, then verify changed contents."""
+    """Compare a recorded snapshot cheaply, then verify content when timestamps differ."""
 
     if kind == "quant":
         current = _quantification_snapshot(work_path, verify_hashes=False)
@@ -510,13 +556,13 @@ def _snapshot_matches(
         current = _metadata_snapshot(work_path, include_hash=False, metadata_file=metadata_file)
     if current is None:
         return False
-    if current == recorded:
+    if _plain_record_lists_match(recorded, current):
         return True
     if kind == "quant":
         verified = _quantification_snapshot(work_path, verify_hashes=True)
     else:
         verified = _metadata_snapshot(work_path, include_hash=True, metadata_file=metadata_file)
-    return verified == recorded
+    return _content_record_lists_match(recorded, verified)
 
 
 def _output_manifest_matches(
@@ -524,24 +570,17 @@ def _output_manifest_matches(
     recorded: Mapping[str, Sequence[Mapping[str, Any]]],
     steps: Sequence[str],
 ) -> bool:
-    """Compare output metadata first and rehash only changed files."""
+    """Compare output metadata first and rehash only when timestamps differ."""
 
     current = downstream_output_manifest(work_path, steps, include_hash=False)
-    recorded_plain = {
-        stage: [
-            {
-                "path": item.get("path"),
-                "size": item.get("size"),
-                "mtime_ns": item.get("mtime_ns"),
-            }
-            for item in items
-        ]
-        for stage, items in recorded.items()
-    }
-    if current == recorded_plain:
+    if set(current) == set(recorded) and all(
+        _plain_record_lists_match(recorded[stage], current[stage]) for stage in current
+    ):
         return True
     verified = downstream_output_manifest(work_path, steps, include_hash=True)
-    return verified == {stage: list(items) for stage, items in recorded.items()}
+    return set(verified) == set(recorded) and all(
+        _content_record_lists_match(recorded[stage], verified[stage]) for stage in verified
+    )
 
 
 def read_quant_provenance(sample_dir: str | Path) -> dict[str, Any] | None:
@@ -1623,7 +1662,7 @@ def current_downstream_steps(work_dir: str | Path) -> set[str]:
     return set(_normalise_steps(payload["steps"]) or [])
 
 
-def is_current_downstream(
+def _downstream_freshness_reason(
     work_dir: str | Path,
     required_steps: set[str] | None = None,
     *,
@@ -1632,14 +1671,13 @@ def is_current_downstream(
     metadata_file: str | None = None,
     eligible_runs: set[str] | None = None,
     stage_settings: Mapping[str, Mapping[str, Any]] | None = None,
-) -> bool:
-    """Return whether downstream evidence matches the current contract.
+) -> str | None:
+    """The first dependency that makes a downstream checkpoint non-current, or ``None``.
 
-    The sidecar must include an explicit, usable ``steps`` list.  When
-    ``required_steps`` is supplied, every named stage must also be present in
-    that list.  This prevents a sidecar for one downstream stage from being
-    used as evidence for a different stage, and prevents an incomplete sidecar
-    from being treated as generic downstream evidence.
+    Content identity (``sha256``) decides when it is recorded; ``mtime_ns`` is
+    only a cheap pre-check. A byte-identical metadata copy created after
+    quantification therefore stays current, while a real content change, a
+    missing output or an unverifiable legacy snapshot stays conservative.
     """
 
     work_path = Path(work_dir)
@@ -1651,24 +1689,26 @@ def is_current_downstream(
         expected_species=species,
         expected_config_path=Path(config_path).expanduser().resolve() if config_path else None,
     ):
-        return False
+        return "downstream provenance sidecar is missing, unreadable or differs from the pinned runtime/configuration"
 
     if payload.get("output_contract") != "strict":
-        return metadata_file is None and eligible_runs is None and stage_settings is None
+        if metadata_file is None and eligible_runs is None and stage_settings is None:
+            return None
+        return "downstream provenance is declared-only, not a strict content checkpoint"
 
     declared_steps = _normalise_prefix(payload["steps"])
     if declared_steps is None:
-        return False
+        return "downstream provenance declares an invalid or non-prefix stage list"
     recorded_metadata = payload.get("metadata_file", "metadata.tsv")
     if not isinstance(recorded_metadata, str) or (metadata_file is not None and metadata_file != recorded_metadata):
-        return False
+        return "the recorded metadata file differs from the current metadata file"
     recorded_runs = payload.get("eligible_runs")
     if recorded_runs is not None and (
         not isinstance(recorded_runs, list) or any(not isinstance(run, str) for run in recorded_runs)
     ):
-        return False
+        return "downstream provenance records an invalid eligible-run list"
     if eligible_runs is not None and recorded_runs != sorted(eligible_runs):
-        return False
+        return "the recorded eligible runs differ from the current eligible runs"
     bound_runs = set(recorded_runs) if recorded_runs is not None else None
     validated_steps = declared_steps
     if stage_settings is not None:
@@ -1679,39 +1719,92 @@ def is_current_downstream(
             or set(validated_steps) != set(stage_settings)
             or (required_steps and not required_steps <= set(validated_steps))
         ):
-            return False
+            return "the recorded stage list does not cover the requested effective settings"
         recorded_settings = payload.get("stage_settings", {"merge": {}})
         if not isinstance(recorded_settings, dict) or any(
             recorded_settings.get(step) != stage_settings[step] for step in validated_steps
         ):
-            return False
+            return "the effective stage settings differ from the recorded settings"
     metadata_inputs = payload.get("metadata_inputs")
     quant_inputs = payload.get("quantification_inputs")
     output_manifest = payload.get("output_manifest")
     if not isinstance(metadata_inputs, list) or not isinstance(quant_inputs, list):
-        return False
+        return "downstream provenance lacks its metadata or quantification input snapshots"
     if not isinstance(output_manifest, dict):
-        return False
+        return "downstream provenance lacks its stage-output manifest"
     if len(metadata_inputs) != 2 or not _snapshot_matches(
         work_path, metadata_inputs, kind="metadata", metadata_file=recorded_metadata
     ):
-        return False
+        return "a recorded metadata input changed content, is missing or is unverifiable"
     current_quant = _quantification_snapshot(work_path, verify_hashes=False, eligible_runs=bound_runs)
     if current_quant is None:
-        return False
-    if current_quant != quant_inputs:
-        current_quant = _quantification_snapshot(work_path, verify_hashes=True, eligible_runs=bound_runs)
-        if current_quant != quant_inputs:
-            return False
+        return "the current quantification inputs cannot be read"
+    if not _plain_record_lists_match(quant_inputs, current_quant):
+        verified_quant = _quantification_snapshot(work_path, verify_hashes=True, eligible_runs=bound_runs)
+        if verified_quant is None or not _content_record_lists_match(quant_inputs, verified_quant):
+            return "a recorded quantification input changed content, is missing or is not reusable"
     if int(payload.get("quantified_samples", -1)) != len(quant_inputs):
-        return False
+        return "the recorded quantified-sample count differs from its input snapshot"
     try:
         scoped_manifest = {step: output_manifest[step] for step in validated_steps if step in output_manifest}
         if not _output_manifest_matches(work_path, scoped_manifest, validated_steps):
-            return False
-    except (OSError, ValueError, TypeError, AttributeError):
-        return False
-    return True
+            return "a recorded downstream stage output changed content, is missing or is unverifiable"
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        return f"the downstream output snapshot cannot be verified ({type(error).__name__})"
+    return None
+
+
+def downstream_freshness(
+    work_dir: str | Path,
+    required_steps: set[str] | None = None,
+    *,
+    species: str | None = None,
+    config_path: str | Path | None = None,
+    metadata_file: str | None = None,
+    eligible_runs: set[str] | None = None,
+    stage_settings: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Explain whether downstream evidence matches the current contract.
+
+    Returns ``{"current": bool, "reason": str | None}``. The reason names the
+    first failed dependency so a skipped or recommended rerun is explainable.
+    The sidecar must include an explicit, usable ``steps`` list;
+    ``required_steps`` must be a subset of it.
+    """
+
+    reason = _downstream_freshness_reason(
+        work_dir,
+        required_steps,
+        species=species,
+        config_path=config_path,
+        metadata_file=metadata_file,
+        eligible_runs=eligible_runs,
+        stage_settings=stage_settings,
+    )
+    return {"current": reason is None, "reason": reason}
+
+
+def is_current_downstream(
+    work_dir: str | Path,
+    required_steps: set[str] | None = None,
+    *,
+    species: str | None = None,
+    config_path: str | Path | None = None,
+    metadata_file: str | None = None,
+    eligible_runs: set[str] | None = None,
+    stage_settings: Mapping[str, Mapping[str, Any]] | None = None,
+) -> bool:
+    """Return whether downstream evidence matches the current contract (:func:`downstream_freshness`)."""
+
+    return bool(downstream_freshness(
+        work_dir,
+        required_steps,
+        species=species,
+        config_path=config_path,
+        metadata_file=metadata_file,
+        eligible_runs=eligible_runs,
+        stage_settings=stage_settings,
+    )["current"])
 
 
 def write_downstream_provenance(
@@ -1807,6 +1900,9 @@ def write_quant_provenance(
     command: list[str],
     reference_manifest_path: str | Path | None = None,
     quantification_file: str | Path | None = None,
+    environment_record_sha256: str | None = None,
+    environment: Mapping[str, Any] | None = None,
+    reference_index_sha256: str | None = None,
 ) -> Path:
     """Atomically and durably write the current-method quantification sidecar.
 
@@ -1823,6 +1919,12 @@ def write_quant_provenance(
     stable storage first, so a crash can never leave a sidecar that vouches
     for bytes still in the page cache. The sidecar is fsynced before it
     replaces the previous one, and the directory entry is fsynced after.
+
+    ``environment_record_sha256`` and ``environment`` are the new optional
+    exact-executable identity (issue #221); ``reference_index_sha256`` binds a
+    frozen-cohort output to the index bytes. They are deliberately outside
+    :func:`quantification_contract_payload`, so legacy sidecars without them
+    remain current and new sidecars do not invalidate old contract ids.
     """
 
     sample_path = Path(sample_dir)
@@ -1880,6 +1982,12 @@ def write_quant_provenance(
         "quant_contract_schema": QUANT_CONTRACT_SCHEMA,
         "command": command,
     }
+    if environment_record_sha256 is not None:
+        payload["environment_record_sha256"] = environment_record_sha256
+    if environment is not None:
+        payload["environment"] = dict(environment)
+    if reference_index_sha256 is not None:
+        payload["reference_index_sha256"] = reference_index_sha256
     payload["quant_contract_id"] = quantification_contract_id(payload)
     sync_sample_outputs(sample_path)
     destination = quant_provenance_path(sample_path)

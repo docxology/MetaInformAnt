@@ -37,7 +37,14 @@ from metainformant.rna.engine.campaign_lock import (
 )
 from metainformant.rna.engine.cohort import CohortError
 from metainformant.rna.engine.preflight import PreflightError
-from metainformant.rna.engine.progress_db import NON_ENVIRONMENT_OS_ERROR, ProgressDB, classify_sample_error
+from metainformant.rna.engine.progress_db import (
+    NON_ENVIRONMENT_OS_ERROR,
+    SIGNAL_ERROR_CLASSES,
+    ProgressDB,
+    classify_sample_error,
+    stored_failure_signature,
+)
+from metainformant.rna.engine.tool_diagnostics import describe_tool_failure
 from metainformant.rna.engine.provenance import QUANT_PROVENANCE_FILENAME, REFERENCE_BINDING_FILENAME
 from metainformant.rna.engine.streaming_orchestrator import (
     DiscoveryFailed,
@@ -199,6 +206,145 @@ def test_environment_failure_classes() -> None:
     assert environment_failure_class("[Errno 2] No such file or directory: 'amalgkit'") == "environment_missing_tool"
     assert environment_failure_class("[Errno 2] No such file or directory: '/data/root/SRR1.fastq'") is None
     assert environment_failure_class(KALLISTO) is None and environment_failure_class(None) is None
+
+
+def _signal_message(accession: str) -> tuple[str, str]:
+    record = describe_tool_failure(
+        stage="quant",
+        accession=accession,
+        command=["amalgkit", "quant", "--batch", "1"],
+        returncode=-6,
+        stderr="terminate called after throwing an instance of 'std::runtime_error': could not load index",
+    )
+    assert classify_sample_error(record["message"]) in SIGNAL_ERROR_CLASSES
+    signature = stored_failure_signature(record["message"])
+    assert signature == record["failure_signature"]
+    return record["message"], signature
+
+
+def test_signal_failures_are_corroborated_not_treated_as_environmental() -> None:
+    """One SIGABRT is not the host's fault; two independent samples with the same evidence are."""
+    first_message, first_signature = _signal_message("SRR101")
+    _, second_signature = _signal_message("SRR102")
+    assert first_signature == second_signature  # accession and diagnostics are not part of identity
+    assert environment_failure_class(first_message) is None
+
+    breaker = EnvironmentCircuitBreaker(5, corroboration_threshold=2)
+    assert not breaker.record_signal_failure("quantification_signal_abort", first_signature, first_message)
+    assert breaker.state()["environment_failures"] == 0 and breaker.state()["tripped"] is False
+    assert breaker.record_signal_failure("quantification_signal_abort", second_signature, first_message)
+    state = breaker.state()
+    assert state["tripped"] is True and state["trip_reason"] == "signal_corroboration:quantification_signal_abort"
+    assert state["signal_failures"] == 2
+    assert state["corroborated_signatures"][0]["count"] == 2
+
+
+def test_distinct_signals_and_a_success_break_corroboration() -> None:
+    _, abort_signature = _signal_message("SRR101")
+    segv = describe_tool_failure(
+        stage="quant",
+        accession="SRR102",
+        command=["amalgkit", "quant", "--batch", "1"],
+        returncode=-11,
+    )
+    segv_signature = stored_failure_signature(segv["message"])
+    breaker = EnvironmentCircuitBreaker(5, corroboration_threshold=2)
+    assert not breaker.record_signal_failure("quantification_signal_abort", abort_signature, "first")
+    assert not breaker.record_signal_failure("quantification_signal_segv", segv_signature, "second")
+    assert breaker.state()["tripped"] is False
+
+    breaker.record_other_outcome()  # a success between failures
+    assert not breaker.record_signal_failure("quantification_signal_abort", abort_signature, "third")
+    assert breaker.state()["tripped"] is False
+    assert breaker.state()["signal_failures"] == 3
+
+
+def test_concurrent_signal_failures_trip_exactly_once() -> None:
+    """Several workers may report the same systemic failure; only one trip is announced."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    _, signature = _signal_message("SRR101")
+    breaker = EnvironmentCircuitBreaker(5, corroboration_threshold=2)
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        trips = list(
+            executor.map(
+                lambda _: breaker.record_signal_failure("quantification_signal_abort", signature, "same"),
+                range(10),
+            )
+        )
+    assert sum(trips) == 1
+    state = breaker.state()
+    assert state["tripped"] is True and state["signal_failures"] == 10
+    assert state["corroborated_signatures"][0]["count"] == 10
+
+
+def test_signal_trips_stop_admission_and_preserve_history(campaign: Campaign, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AMALGKIT_ENV_SIGNAL_CORROBORATION_TRIP", "3")
+    orchestrator = campaign.orchestrator()
+    db = orchestrator.db
+    calls: list[str] = []
+
+    def worker(srr: str, *_args: object, **_kwargs: object) -> dict[str, Any]:
+        calls.append(srr)
+        if len(calls) == 1:
+            campaign.data.write_sample(srr, config=campaign.yaml)
+            db.set_state(SPECIES, srr, "quantified")
+            return {"quantified": True, "skipped": False, "error": None}
+        message, _ = _signal_message(srr)
+        record = orchestrator._tool_failures.record(
+            stage="quant",
+            species=SPECIES,
+            accession=srr,
+            command=["amalgkit", "quant", "--batch", "1"],
+            returncode=-6,
+            stderr="terminate called after throwing an instance of 'std::runtime_error': could not load index",
+        )
+        db.set_state(SPECIES, srr, "failed", error=record["message"])
+        return {"quantified": False, "skipped": False, "error": message}
+
+    orchestrator.process_single_sample = worker  # type: ignore[method-assign]
+    summary = orchestrator.run_all([CONFIG_NAME], 10_000.0, workers=1, threads=1, max_in_flight=1, discovery_workers=1)
+
+    assert len(calls) == 4, calls  # every task was admitted before the third matching signal tripped the breaker
+    assert summary["exit_code"] == EXIT_ENVIRONMENT and summary["status"] == "environment_failure"
+    assert summary["breaker"]["tripped"] is True
+    assert summary["breaker"]["corroboration_threshold"] == 3
+    assert summary["breaker"]["trip_reason"].startswith("signal_corroboration:")
+    assert summary["breaker"]["signal_failures"] == 3
+    assert summary["environment_deferred"] == 3  # all matching signal rows are deferrable, not retry-budgeted
+    states = {db.get_state(SPECIES, run) for run in TASKS}
+    assert states == {"quantified", "pending"}
+    quantified = [run for run in TASKS if db.get_state(SPECIES, run) == "quantified"]
+    assert len(quantified) == 1 and campaign.data.sample(quantified[0]).is_dir()
+    deferred_rows = [run for run in TASKS if db.get_state(SPECIES, run) == "pending"]
+    assert len(deferred_rows) == 3
+    for run in deferred_rows:
+        record = db.retry_records(SPECIES)[(SPECIES, run)]
+        assert record.attempts == (0 if run == calls[-1] else 1)  # the tripping row was never charged
+        assert record.next_attempt_at is None  # no fictitious transient backoff
+        error = db._conn.execute(
+            "SELECT error FROM samples WHERE species = ? AND srr_id = ?", (SPECIES, run)
+        ).fetchone()[0]
+        assert error.startswith("environment-deferred[corroborated-signal:")
+        assert "failure-signature=" in error
+    assert len(orchestrator._tool_failures.recent()) == 3
+
+    # Restart after the tool is corrected: the breaker starts untripped, history survives, work drains.
+    db.close()
+    resumed = campaign.orchestrator()
+
+    def fixed(srr: str, *_args: object, **_kwargs: object) -> dict[str, Any]:
+        campaign.data.write_sample(srr, config=campaign.yaml)
+        resumed.db.set_state(SPECIES, srr, "quantified")
+        return {"quantified": True, "skipped": False, "error": None}
+
+    resumed.process_single_sample = fixed  # type: ignore[method-assign]
+    recovered = resumed.run_all([CONFIG_NAME], 10_000.0, workers=1, threads=1, discovery_workers=1)
+    assert recovered["exit_code"] == EXIT_OK and recovered["status"] == "drained"
+    assert recovered["breaker"]["tripped"] is False
+    assert {resumed.db.get_state(SPECIES, run) for run in TASKS} == {"quantified"}
+    assert len(resumed._tool_failures.recent()) == 3  # failure evidence was not deleted by recovery
+    resumed.db.close()
 
 
 def test_breaker_counts_only_consecutive_environment_failures() -> None:

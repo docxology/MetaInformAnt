@@ -17,7 +17,7 @@ from metainformant.rna.engine.cohort import (
     load_frozen_cohort,
     quant_batch_run,
 )
-from metainformant.rna.engine.progress_db import ProgressDB
+from metainformant.rna.engine.progress_db import ProgressDB, classify_sample_error
 from metainformant.rna.engine.streaming_orchestrator import (
     StreamingPipelineOrchestrator,
 )
@@ -187,6 +187,118 @@ def test_quant_sample_refuses_a_batch_that_selects_another_run(
     outside.write_bytes(campaign.table.read_bytes())
     ok, error = orchestrator.quant_sample(campaign.yaml, 1, SPECIES, 1, "SRR103", metadata_path=outside)
     assert not ok and "not a regular file in" in error
+    orchestrator.db.close()
+
+
+def _quant_failure(
+    campaign: Campaign, monkeypatch: pytest.MonkeyPatch, runner: object, run: str = "SRR103"
+) -> tuple[bool, str, object]:
+    orchestrator = campaign.orchestrator()
+    orchestrator.discover_species_tasks(CONFIG_NAME, max_gb=10_000.0, threads=1)
+    monkeypatch.setattr(orchestrator_module, "_run_command_in_process_group", runner)
+    ok, error = orchestrator.quant_sample(campaign.yaml, 1, SPECIES, 1, run, metadata_path=campaign.table)
+    return ok, str(error), orchestrator
+
+
+def test_quant_sample_records_a_signal_failure_with_stage_and_accession(
+    campaign: Campaign, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def runner(command: list[str], *_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            command,
+            -6,
+            "kallisto starting\n",
+            "terminate called after throwing an instance of 'std::runtime_error': could not load index\n",
+        )
+
+    ok, error, orchestrator = _quant_failure(campaign, monkeypatch, runner)
+    assert not ok
+    assert classify_sample_error(error) == "quantification_signal_abort"
+    assert "terminated by signal SIGABRT" in error and "diagnostics=" in error
+    record = orchestrator._tool_failures.recent()[0]
+    assert record["stage"] == "quant" and record["accession"] == "SRR103"
+    assert record["returncode"] == -6 and record["signal"]["name"] == "SIGABRT"
+    assert "could not load index" in record["causal_error"]
+    orchestrator.db.close()
+
+
+def test_quant_sample_records_exit_one_without_calling_it_a_signal(
+    campaign: Campaign, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def runner(command: list[str], *_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            command, 1, "", "kallisto quant failed with exit code 1 for SRR103: missing transcript\n"
+        )
+
+    ok, error, orchestrator = _quant_failure(campaign, monkeypatch, runner)
+    assert not ok
+    assert classify_sample_error(error) == "quantification_kallisto_exit_1"
+    record = orchestrator._tool_failures.recent()[0]
+    assert record["returncode"] == 1 and record["signal"] is None and record["termination"] == "nonzero_exit"
+    orchestrator.db.close()
+
+
+def test_quant_sample_records_timeout_and_missing_executable(
+    campaign: Campaign, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def timeout(command: list[str], *_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(command, 60, output=b"", stderr=b"")
+
+    ok, error, orchestrator = _quant_failure(campaign, monkeypatch, timeout)
+    assert not ok and classify_sample_error(error) == "quantification_timeout"
+    assert orchestrator._tool_failures.recent()[0]["termination"] == "timeout"
+    orchestrator.db.close()
+
+    def missing(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise FileNotFoundError(2, "No such file or directory", "amalgkit")
+
+    ok, error, orchestrator = _quant_failure(campaign, monkeypatch, missing)
+    assert not ok and classify_sample_error(error) == "environment_missing_tool"
+    assert "[Errno 2] No such file or directory: 'amalgkit'" in error
+    assert orchestrator._tool_failures.recent()[0]["termination"] == "missing_executable"
+    orchestrator.db.close()
+
+
+def test_quant_sample_binds_environment_record_and_frozen_index(
+    campaign: Campaign, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from metainformant.rna.engine.provenance import QUANT_PROVENANCE_FILENAME
+    from metainformant.rna.engine.tool_environment import environment_record_digest
+
+    orchestrator = campaign.orchestrator()
+    orchestrator.discover_species_tasks(CONFIG_NAME, max_gb=10_000.0, threads=1)
+    orchestrator.environment_record = {
+        "schema": "metainformant.rna.tool_environment.v1",
+        "platform": {"system": "TestOS", "machine": "arm64", "release": "1", "python": "3.14.0"},
+        "executable_search_path": ["/tools"],
+        "tools": {
+            "kallisto": {
+                "sha256": "a" * 64,
+                "version": "0.52.0",
+                "kind": "binary",
+                "package": {"source": "test-build", "version": "0.52.0", "build": "build_1"},
+            }
+        },
+    }
+
+    def runner(command: list[str], *_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        campaign.data.write_sample("SRR103", config=campaign.yaml)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(orchestrator_module, "_run_command_in_process_group", runner)
+    ok, error = orchestrator.quant_sample(
+        campaign.yaml, 1, SPECIES, 1, "SRR103", metadata_path=campaign.table
+    )
+    assert ok, error
+    payload = json.loads((campaign.data.sample("SRR103") / QUANT_PROVENANCE_FILENAME).read_text())
+    assert payload["environment_record_sha256"] == environment_record_digest(orchestrator.environment_record)
+    assert payload["reference_index_sha256"] == campaign.cohort.entry(SPECIES).index_sha256
+    assert payload["environment"]["tools"]["kallisto"]["sha256"] == "a" * 64
+    assert "resolved_path" not in json.dumps(payload["environment"])
+    # These optional fields stay outside the quantification contract.
+    assert payload["quant_contract_id"] is not None
     orchestrator.db.close()
 
 
