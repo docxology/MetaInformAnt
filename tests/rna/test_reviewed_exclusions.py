@@ -11,6 +11,7 @@ from metainformant.rna.engine.cohort import load_frozen_cohort
 from metainformant.rna.engine.quant_snapshot import EXIT_CONFLICT, main as export
 from metainformant.rna.engine.reviewed_exclusions import (
     SCHEMA,
+    SCHEMA_V2,
     ReviewedExclusionError,
     load_reviewed_exclusions,
     reconcile_reviewed_exclusions,
@@ -32,6 +33,12 @@ def decision(run: str = "SRR102", *, rationale: str = "Incompatible fixture cate
         "reviewer": "fixture-maintainer",
         "review_ref": "https://github.com/fixture/project/pull/2#pullrequestreview-123",
     }
+
+
+def compiled_decision(run: str = "SRR102", *, rationale: str = "Incompatible fixture category") -> dict[str, str]:
+    row = decision(run, rationale=rationale)
+    del row["reviewer"], row["review_ref"]
+    return row
 
 
 def write_ledger(campaign: Campaign, *rows: dict[str, str], **header_changes: str) -> tuple[str, str]:
@@ -123,6 +130,45 @@ def test_invalid_frozen_definition_hash_and_duplicate_json_members_fail(reviewed
         load_reviewed_exclusions(cohort, repo=reviewed_campaign.repo, path=LEDGER, commit=commit, sha256=digest)
 
 
+@pytest.mark.parametrize(("schema", "row"), [(SCHEMA, compiled_decision()), (SCHEMA_V2, decision())])
+def test_versions_enforce_their_own_decision_fields(reviewed_campaign: Campaign, schema: str, row: dict[str, str]) -> None:
+    cohort = load_frozen_cohort(reviewed_campaign.cohort)
+    commit, digest = write_ledger(reviewed_campaign, row, schema=schema)
+    with pytest.raises(ReviewedExclusionError, match="unexpected record fields"):
+        load_reviewed_exclusions(cohort, repo=reviewed_campaign.repo, path=LEDGER, commit=commit, sha256=digest)
+
+
+def test_version_two_can_extend_pinned_version_one_without_changing_decisions(
+    reviewed_campaign: Campaign, capsys: pytest.CaptureFixture[str],
+) -> None:
+    campaign = reviewed_campaign
+    cohort = load_frozen_cohort(campaign.cohort)
+    first_commit, first_sha = write_ledger(campaign, decision())
+    next_commit, next_sha = write_ledger(campaign, compiled_decision(), compiled_decision("SRR105"), schema=SCHEMA_V2)
+    previous = load_reviewed_exclusions(cohort, repo=campaign.repo, path=LEDGER, commit=first_commit, sha256=first_sha)
+    current = load_reviewed_exclusions(cohort, repo=campaign.repo, path=LEDGER, commit=next_commit, sha256=next_sha)
+    assert previous.decisions[0].reviewer == "fixture-maintainer"
+    assert current.decisions[0].reviewer is None and current.decisions[0].review_ref is None
+    require_append_only(previous, current)
+    with pytest.raises(ReviewedExclusionError, match="cannot revert"):
+        require_append_only(current, previous)
+    params = [
+        *approved_args(campaign, next_commit, next_sha),
+        "--reviewed-exclusions-previous-commit", first_commit, "--reviewed-exclusions-previous-sha256", first_sha,
+    ]
+    assert export(campaign.args(*params)) == 0
+    report = json.loads(capsys.readouterr().out)["reviewed_publication"]
+    assert report["schema"] == SCHEMA_V2
+    assert (report["predecessor_commit"], report["predecessor_sha256"]) == (first_commit, first_sha)
+    assert report["totals"]["approved_excluded"] == 2
+    assert not campaign.dest.exists()
+
+    changed_commit, changed_sha = write_ledger(campaign, compiled_decision(rationale="changed"), schema=SCHEMA_V2)
+    changed = load_reviewed_exclusions(cohort, repo=campaign.repo, path=LEDGER, commit=changed_commit, sha256=changed_sha)
+    with pytest.raises(ReviewedExclusionError, match="changed or removed"):
+        require_append_only(previous, changed)
+
+
 def test_execution_refuses_overlapping_verified_quant_before_writing(
     reviewed_campaign: Campaign, capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -137,16 +183,18 @@ def test_execution_refuses_overlapping_verified_quant_before_writing(
     assert _tree(campaign.root.base) == before
 
 
+@pytest.mark.parametrize("schema", [SCHEMA, SCHEMA_V2])
 def test_valid_projection_and_inventory_are_idempotent(
-    reviewed_campaign: Campaign, capsys: pytest.CaptureFixture[str],
+    reviewed_campaign: Campaign, capsys: pytest.CaptureFixture[str], schema: str,
 ) -> None:
     campaign = reviewed_campaign
-    commit, digest = write_ledger(campaign, decision())
+    commit, digest = write_ledger(campaign, decision() if schema == SCHEMA else compiled_decision(), schema=schema)
     params = approved_args(campaign, commit, digest)
     before = _tree(campaign.root.base), _tree(campaign.cohort)
     assert export(campaign.args(*params)) == 0
     plan = json.loads(capsys.readouterr().out)
     assert plan["task_states"] == {"approved_excluded": 1, "not_reusable": 1, "pending": 1, "present": 1}
+    assert plan["reviewed_publication"]["schema"] == schema
     assert not campaign.inventory.exists() and not campaign.dest.exists()
     execution = campaign.args(*params, "--execute", "--inventory-dir", str(campaign.inventory))
     assert export(execution) == 0

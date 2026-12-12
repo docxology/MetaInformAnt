@@ -1,4 +1,11 @@
-"""Verify the immutable, maintainer-approved ledger for a frozen cohort."""
+"""Verify the immutable, maintainer-approved ledger for a frozen cohort.
+
+Both schemas use a commit and ledger SHA-256 verified independently against
+the maintainer's review. Version 1 also records each underlying decision's
+prior review. Version 2 lets the maintainer approve the decisions together in
+the exact ledger revision. The offline loader verifies the supplied pin and
+does not establish that a GitHub review occurred.
+"""
 
 from __future__ import annotations
 
@@ -17,6 +24,7 @@ from typing import Any
 from metainformant.rna.engine.cohort import PERMANENT_DROP, FrozenCohort, select_cohort_species
 
 SCHEMA = "metainformant.rna.reviewed_exclusions.v1"
+SCHEMA_V2 = "metainformant.rna.reviewed_exclusions.v2"
 _GIT_OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
@@ -24,7 +32,8 @@ _REVIEW = re.compile(
     r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*#pullrequestreview-[1-9][0-9]*"
 )
 _HEADER_FIELDS = frozenset({"schema", "cohort_id", "cohort_definition_sha256"})
-_DECISION_FIELDS = frozenset({"species", "accession", "reason_code", "rationale", "evidence_ref", "reviewer", "review_ref"})
+_DECISION_FIELDS_V2 = frozenset({"species", "accession", "reason_code", "rationale", "evidence_ref"})
+_DECISION_FIELDS_V1 = _DECISION_FIELDS_V2 | {"reviewer", "review_ref"}
 _MAX_LEDGER_BYTES = 16 * 1024 * 1024
 
 
@@ -48,8 +57,8 @@ class ExclusionDecision:
     reason_code: str
     rationale: str
     evidence_ref: str
-    reviewer: str
-    review_ref: str
+    reviewer: str | None = None
+    review_ref: str | None = None
 
     @property
     def key(self) -> tuple[str, str]:
@@ -66,6 +75,7 @@ class ReviewedExclusions:
     decisions: tuple[ExclusionDecision, ...]
     predecessor_commit: str | None = None
     predecessor_sha256: str | None = None
+    schema: str = SCHEMA
 
 
 def _objects(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -140,25 +150,35 @@ def load_reviewed_exclusions(
     except (UnicodeError, ValueError):
         raise ReviewedExclusionError(f"{label}: expected UTF-8 JSON Lines") from None
     try:
-        if _record(header, 1, _HEADER_FIELDS) != {
-            "schema": SCHEMA, "cohort_id": cohort.cohort_id, "cohort_definition_sha256": cohort.definition_sha256,
-        }:
-            raise ReviewedExclusionError("ledger schema, cohort ID or frozen definition digest differs")
+        header_record = _record(header, 1, _HEADER_FIELDS)
+        schema = header_record["schema"]
+        if schema not in (SCHEMA, SCHEMA_V2):
+            raise ReviewedExclusionError(f"unsupported ledger schema {schema}")
+        if (header_record["cohort_id"], header_record["cohort_definition_sha256"]) != (
+            cohort.cohort_id, cohort.definition_sha256
+        ):
+            raise ReviewedExclusionError("ledger cohort ID or frozen definition digest differs")
+        fields = _DECISION_FIELDS_V1 if schema == SCHEMA else _DECISION_FIELDS_V2
         decisions = []
         for number, line in enumerate(lines, start=2):
-            decision = ExclusionDecision(**_record(line, number, _DECISION_FIELDS))
+            record = _record(line, number, fields)
+            decision = ExclusionDecision(**record)
             if decisions and decision.key <= decisions[-1].key:
                 raise ReviewedExclusionError(f"ledger line {number}: unordered or duplicate decision for {decision.key}")
             if cohort.task(*decision.key) is None or cohort.is_excluded(*decision.key):
                 raise ReviewedExclusionError(f"ledger line {number}: {decision.key} is not an active frozen task")
             if decision.reason_code != PERMANENT_DROP:
                 raise ReviewedExclusionError(f"ledger line {number}: only {PERMANENT_DROP} is supported by this schema")
-            if not _LOGIN.fullmatch(decision.reviewer) or not _REVIEW.fullmatch(decision.review_ref):
+            if schema == SCHEMA and not (
+                _LOGIN.fullmatch(record["reviewer"]) and _REVIEW.fullmatch(record["review_ref"])
+            ):
                 raise ReviewedExclusionError(f"ledger line {number}: needs a reviewer login and immutable GitHub PR review reference")
             decisions.append(decision)
     except ReviewedExclusionError as error:
         raise ReviewedExclusionError(f"{label}: {error}") from None
-    return ReviewedExclusions(commit, path, sha256, cohort.cohort_id, cohort.definition_sha256, tuple(decisions))
+    return ReviewedExclusions(
+        commit, path, sha256, cohort.cohort_id, cohort.definition_sha256, tuple(decisions), schema=schema,
+    )
 
 
 def require_append_only(previous: ReviewedExclusions, current: ReviewedExclusions) -> None:
@@ -167,9 +187,12 @@ def require_append_only(previous: ReviewedExclusions, current: ReviewedExclusion
         current.path, current.cohort_id, current.cohort_definition_sha256,
     ):
         raise ReviewedExclusionError("ledger predecessor belongs to a different path or frozen cohort")
+    if previous.schema == SCHEMA_V2 and current.schema == SCHEMA:
+        raise ReviewedExclusionError("a version 2 reviewed ledger cannot revert to version 1")
     current_decisions = {decision.key: decision for decision in current.decisions}
     for decision in previous.decisions:
-        if current_decisions.get(decision.key) != decision:
+        expected = replace(decision, reviewer=None, review_ref=None) if previous.schema != current.schema else decision
+        if current_decisions.get(decision.key) != expected:
             species, run = decision.key
             raise ReviewedExclusionError(f"reviewed decision was changed or removed for {species}/{run}")
 
@@ -207,7 +230,7 @@ def reconcile_reviewed_exclusions(
         by_species[name] = dict(counts, frozen_excluded=len(cohort.exclusions_for(name)), complete=not counts["outstanding"])
         totals.update(counts)
     return {
-        "schema": SCHEMA, "commit": ledger.commit, "path": ledger.path, "sha256": ledger.sha256,
+        "schema": ledger.schema, "commit": ledger.commit, "path": ledger.path, "sha256": ledger.sha256,
         "cohort_id": ledger.cohort_id, "cohort_definition_sha256": ledger.cohort_definition_sha256,
         "predecessor_commit": ledger.predecessor_commit, "predecessor_sha256": ledger.predecessor_sha256,
         "totals": dict(totals), "by_species": by_species,
