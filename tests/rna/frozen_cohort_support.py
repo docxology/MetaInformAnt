@@ -15,6 +15,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from metainformant.rna.engine.preflight import PRODUCER_TOOLS
 from metainformant.rna.engine.provenance import write_quant_provenance
 
 COHORT_ID = "cohort-test-20261112"
@@ -37,6 +38,25 @@ EXCLUDED = ("SRR104",)
 
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def install_fixture_producer_tools(directory: Path) -> Path:
+    """Install local command fixtures for the real producer preflight subprocesses."""
+    directory.mkdir()
+    for name in PRODUCER_TOOLS:
+        tool = directory / name
+        body = "exit 0\n"
+        if name == "kallisto":
+            body = (
+                'case "$1" in\n'
+                '  version) echo "kallisto, version 0.52.0" ;;\n'
+                '  inspect) test -f "$2" ;;\n'
+                '  *) exit 2 ;;\n'
+                'esac\n'
+            )
+        tool.write_text(f"#!/bin/sh\n{body}")
+        tool.chmod(0o755)
+    return directory
 
 
 def table_bytes(

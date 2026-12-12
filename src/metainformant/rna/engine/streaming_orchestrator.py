@@ -63,7 +63,13 @@ from metainformant.rna.engine.cohort import (
     write_cohort_task_table,
 )
 from metainformant.rna.engine.fastq_compression import compression_level, pigz_command
-from metainformant.rna.engine.preflight import PreflightError, ReuseProbe, reuse_dry_run, run_campaign_preflight
+from metainformant.rna.engine.preflight import (
+    PreflightError,
+    ReuseProbe,
+    inspect_frozen_cohort,
+    reuse_dry_run,
+    run_campaign_preflight,
+)
 from metainformant.rna.engine.producer_stop import ProducerStop
 from metainformant.rna.engine.progress_db import (
     GATE_BACKOFF,
@@ -2381,48 +2387,51 @@ def _resolve_quant_metadata_path(work_dir: Path) -> Optional[str]:
     return None
 
 
-def _resolve_data_config_path(value: Any) -> str:
+def _resolve_data_config_path(value: Any, *, data_root: Path | None = None) -> str:
     """Resolve a config path under the selected external data root."""
 
     if not isinstance(value, str) or not value:
         return ""
+    if data_root is not None:
+        value = re.sub(r"\$\{AMALGKIT_DATA_ROOT\}|\$AMALGKIT_DATA_ROOT(?!\w)", lambda _: str(data_root), value)
     expanded = os.path.expanduser(os.path.expandvars(value))
     relative = expanded[2:] if expanded.startswith("./") else expanded
     prefix = "output/amalgkit/"
     if relative == "output/amalgkit":
-        return str(_data_root())
+        return str(data_root if data_root is not None else _data_root())
     if relative.startswith(prefix):
-        return str(_data_root() / relative[len(prefix) :])
+        return str((data_root if data_root is not None else _data_root()) / relative[len(prefix) :])
     return expanded
 
 
-def _quant_index_candidates(cfg: Dict[str, Any], species_name: str) -> List[str]:
+def _quant_index_candidates(cfg: Dict[str, Any], species_name: str, *, data_root: Path | None = None) -> List[str]:
     """Build candidate Kallisto index directories from the current config."""
-    quant_index_dir = _resolve_data_config_path(cfg.get("steps", {}).get("quant", {}).get("index_dir", ""))
-    genome_dest = _resolve_data_config_path(cfg.get("genome", {}).get("dest_dir", ""))
+    root = data_root if data_root is not None else _data_root()
+    quant_index_dir = _resolve_data_config_path(cfg.get("steps", {}).get("quant", {}).get("index_dir", ""), data_root=data_root)
+    genome_dest = _resolve_data_config_path(cfg.get("genome", {}).get("dest_dir", ""), data_root=data_root)
     genome_index_dir = f"{genome_dest}/index" if genome_dest else ""
-    explicit_index_dir = _resolve_data_config_path(cfg.get("genome", {}).get("index_dir", ""))
+    explicit_index_dir = _resolve_data_config_path(cfg.get("genome", {}).get("index_dir", ""), data_root=data_root)
 
     candidates = [
         quant_index_dir,
         genome_index_dir,
         explicit_index_dir,
-        str(_species_work_dir(species_name) / "index"),
-        str(_data_root() / "shared" / "genome" / species_name / "index"),
+        str(resolve_species_work_dir(root, species_name) / "index"),
+        str(root / "shared" / "genome" / species_name / "index"),
     ]
     for species in cfg.get("species_list", []):
-        candidates.append(str(_data_root() / "shared" / "genome" / species / "index"))
+        candidates.append(str(root / "shared" / "genome" / species / "index"))
     return [str(Path(candidate).expanduser()) for candidate in candidates if candidate]
 
 
-def _resolve_index_dir(cfg: Dict[str, Any], species_name: str) -> str:
+def _resolve_index_dir(cfg: Dict[str, Any], species_name: str, *, data_root: Path | None = None) -> str:
     """Resolve the first existing index directory containing index files."""
-    explicit_index_dir = _resolve_data_config_path(cfg.get("genome", {}).get("index_dir", ""))
+    explicit_index_dir = _resolve_data_config_path(cfg.get("genome", {}).get("index_dir", ""), data_root=data_root)
     explicit_path = Path(explicit_index_dir).expanduser() if explicit_index_dir else Path()
     if explicit_index_dir and explicit_path.exists():
         return str(explicit_path)
 
-    for candidate in _quant_index_candidates(cfg, species_name):
+    for candidate in _quant_index_candidates(cfg, species_name, data_root=data_root):
         if candidate and Path(candidate).exists():
             usable_indexes = [
                 index_path
@@ -6142,9 +6151,15 @@ class StreamingPipelineOrchestrator:
         # and quant batches failed with ENOENT because 'amalgkit' was not on
         # PATH). Verify both before any discovery or scheduling work.
         try:
-            preflight_facts = run_campaign_preflight(
+            preflight_facts = {}
+            if (cohort := getattr(self, "cohort", None)) is not None:
+                preflight_facts.update(inspect_frozen_cohort(
+                    cohort, data_root, self.config_dir,
+                    [cohort.species_for_config(name) for name in species_list], index_digests=self._cohort_digests,
+                ))
+            preflight_facts.update(run_campaign_preflight(
                 data_root, kallisto_quant_dirs=quant_dirs, kallisto_index_paths=index_paths
-            )
+            ))
         except PreflightError as exc:
             logger.error("Campaign preflight failed; refusing to start the producer.\n%s", exc)
             raise
