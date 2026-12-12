@@ -1137,6 +1137,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     _add_cohort_arguments(audit)
     audit.add_argument("--species", action="append", help="Limit to an assigned species; repeat for multiple species")
+    audit.add_argument("--problems-only", action="store_true", help="Keep totals and emit only blocked task records")
 
     migrate = commands.add_parser("migrate-db", help="Bind a progress DB to the cohort (adds rows, never deletes)")
     _add_cohort_arguments(migrate)
@@ -1162,6 +1163,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         cohort = _load_from_args(args)
         if args.command == "audit-technology":
             report = audit_cohort_technology(cohort, args.species)
+            if args.problems_only:
+                report["records"] = [record for record in report["records"] if record["status"] != "supported"]
             print(json.dumps(report, sort_keys=True))
             return 0 if report["ok"] else 3
         if args.command == "verify":
