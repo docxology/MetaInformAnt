@@ -99,15 +99,18 @@ uv run python scripts/rna/export_quant_snapshot.py \
   (abundance, run info, provenance) are a `conflict` (exit 65). A witness file
   whose bytes differ keeps the destination's copy and is reported under
   `witnesses_kept`; a destination that matches but lacks a newer witness file
-  is `extend`, and only that file is added. The inventory lists only files
-  whose destination bytes equal the source's.
+  is `extend`, and only that file is added.
 - The inventory is per species, so hosts that export different species never
   edit the same files: `<species>.tsv` has size, sha256 and Git blob id per
   file, and `<species>.tasks.tsv` each cohort task's state (`present` when
   exported or already in the Git tree, else `pending`, `not_reusable` or
-  `conflict`). Rows of runs the tree holds but this data root lacks are
-  carried forward. There are no timestamps, so a rerun on unchanged inputs
-  changes nothing.
+  `conflict`). Each existing file keeps its original inventory row when the
+  row matches the destination Git blob and any available verified source
+  digest. In a sparse checkout the exporter can read an unmaterialized
+  inventory from the selected tree. With `--inventory-dir`, unresolved files
+  and duplicate rows produce an `inventory_error` and exit 65 before any
+  payloads or inventories are written. There are no timestamps, so a rerun
+  on unchanged inputs changes nothing.
 - The data root is only read. The default is a plan printed as JSON.
 
 ### Preparing a fresh data root for cohort species
