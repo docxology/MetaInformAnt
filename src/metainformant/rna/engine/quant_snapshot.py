@@ -53,6 +53,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -73,6 +74,13 @@ from metainformant.rna.engine.provenance import (
     REUSABLE_QUANT_STATUSES,
     SpeciesReuseContext,
     build_species_reuse_context,
+)
+from metainformant.rna.engine.reviewed_exclusions import (
+    ReviewedExclusionConflict,
+    ReviewedExclusionError,
+    add_reviewed_exclusion_arguments,
+    reconcile_reviewed_exclusions,
+    reviewed_exclusions_from_args,
 )
 from metainformant.rna.engine.species import configured_data_root
 from metainformant.rna.engine.streaming_orchestrator import _species_work_dir
@@ -413,11 +421,11 @@ def _write_text_if_changed(path: Path, text: str) -> bool:
     return True
 
 
-def _previous_rows(path: Path, git_tree: tuple[Path, str] | None) -> dict[tuple[str, str], InventoryRow]:
-    if path.is_file():
-        return parse_inventory(path.read_text(encoding="utf-8"), source=path.name)
+def _inventory_text(path: Path, git_tree: tuple[Path, str] | None, *, working_tree: bool = True) -> str | None:
+    if working_tree and path.is_file():
+        return path.read_text(encoding="utf-8")
     if git_tree is None or not path.is_relative_to(git_tree[0]):
-        return {}
+        return None
     repo, tree = git_tree
     relative = path.relative_to(repo).as_posix()
     git = ["git", "-C", str(repo)]
@@ -427,11 +435,18 @@ def _previous_rows(path: Path, git_tree: tuple[Path, str] | None) -> dict[tuple[
     if tracked.returncode:
         raise InventoryError(f"cannot inspect {relative} in the selected Git tree")
     if not tracked.stdout:
-        return {}
+        return None
     result = subprocess.run([*git, "cat-file", "blob", f"{tree}:{relative}"], capture_output=True, check=False)
     if result.returncode:
         raise InventoryError(f"cannot read {relative} from the selected Git tree")
-    return parse_inventory(result.stdout.decode("utf-8"), source=relative)
+    return result.stdout.decode("utf-8")
+
+
+def _previous_rows(path: Path, git_tree: tuple[Path, str] | None) -> dict[tuple[str, str], InventoryRow]:
+    prior = _inventory_text(path, git_tree)
+    if prior is not None:
+        return parse_inventory(prior, source=path.name)
+    return {}
 
 
 def _inventory_lines(
@@ -466,6 +481,8 @@ def task_state(
     tree: Mapping[tuple[str, str], Mapping[str, str]],
     species: str,
     run: str,
+    *,
+    approved_exclusions: frozenset[tuple[str, str]] = frozenset(),
 ) -> str:
     """The snapshot state of one cohort task, as recorded in ``<species>.tasks.tsv``.
 
@@ -476,6 +493,8 @@ def task_state(
 
     if cohort.is_excluded(species, run):
         return "excluded"
+    if (species, run) in approved_exclusions:
+        return "approved_excluded"
     item = items.get((species, run))
     if item is not None and (item.snapshot in EXPORTED_STATES or item.snapshot == "conflict"):
         return "present" if item.snapshot != "conflict" else "conflict"
@@ -492,6 +511,8 @@ def _prepare_inventory(
     species_names: Iterable[str],
     lfs_globs: tuple[str, ...],
     git_tree: tuple[Path, str] | None,
+    *,
+    approved_exclusions: frozenset[tuple[str, str]] = frozenset(),
 ) -> dict[Path, str]:
     """Reconcile all selected inventories before updating payloads or TSVs."""
 
@@ -516,13 +537,20 @@ def _prepare_inventory(
                 fresh[key] = item.status, digest
         rows = _inventory_lines(expected, fresh, previous, lfs_globs)
         updates[inventory] = "\n".join(rows) + "\n"
+        tasks = inventory_dir / f"{species}.tasks.tsv"
+        task_ledgers = (_inventory_text(tasks, git_tree, working_tree=False), _inventory_text(tasks, None))
+        for prior_tasks in task_ledgers:
+            for line in (prior_tasks or "").splitlines()[1:]:
+                fields = line.split("\t")
+                if len(fields) == 3 and fields[2] == "approved_excluded" and (species, fields[0]) not in approved_exclusions:
+                    raise InventoryError(f"previously approved exclusion lacks current review evidence for {species}/{fields[0]}")
         task_rows = ["\t".join(TASK_COLUMNS)]
         for task in sorted(cohort.tasks_for(species), key=lambda entry: entry.accession):
             cohort_state = "excluded" if cohort.is_excluded(species, task.accession) else "task"
-            task_rows.append(
-                "\t".join((task.accession, cohort_state, task_state(cohort, items, tree, species, task.accession)))
+            state = task_state(
+                cohort, items, tree, species, task.accession, approved_exclusions=approved_exclusions
             )
-        tasks = inventory_dir / f"{species}.tasks.tsv"
+            task_rows.append("\t".join((task.accession, cohort_state, state)))
         updates[tasks] = "\n".join(task_rows) + "\n"
     return updates
 
@@ -547,6 +575,8 @@ def build_summary(
     items: Mapping[tuple[str, str], SampleExport],
     tree: Mapping[tuple[str, str], Mapping[str, str]],
     species_names: Iterable[str],
+    *,
+    approved_exclusions: frozenset[tuple[str, str]] = frozenset(),
 ) -> dict[str, Any]:
     """Counts of the snapshot after this export (task states as ``<species>.tasks.tsv`` records them)."""
 
@@ -554,7 +584,8 @@ def build_summary(
     totals: Counter[str] = Counter()
     for species in species_names:
         counts: Counter[str] = Counter(
-            task_state(cohort, items, tree, species, task.accession) for task in cohort.tasks_for(species)
+            task_state(cohort, items, tree, species, task.accession, approved_exclusions=approved_exclusions)
+            for task in cohort.tasks_for(species)
         )
         totals.update(counts)
         by_species[species] = dict(sorted(counts.items()))
@@ -577,6 +608,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-root", type=Path, help="Amalgkit data root (default: AMALGKIT_DATA_ROOT)")
     parser.add_argument("--config-dir", type=Path, required=True, help="Species YAML directory bound by the cohort")
     parser.add_argument("--cohort", type=Path, required=True, help="Installed frozen cohort directory")
+    parser.add_argument("--cohort-definition", type=Path, help="Pinned definition (default: <cohort>/COHORT.json)")
     parser.add_argument("--cohort-definition-sha256", help="Refuse unless COHORT.json has this sha256")
     parser.add_argument("--dest", type=Path, required=True, help="Snapshot directory: <dest>/<species>/<run>/")
     parser.add_argument("--inventory-dir", type=Path, help="Check per-species inventories and write them on --execute")
@@ -593,6 +625,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--species", action="append", help="Restrict to these species")
     parser.add_argument("--workers", type=int, default=8, help="Parallel sample classifications (default 8)")
     parser.add_argument("--execute", action="store_true", help="Copy new samples and write the inventory")
+    add_reviewed_exclusion_arguments(parser)
     return parser
 
 
@@ -603,6 +636,9 @@ def main(argv: list[str] | None = None) -> int:
     previous = os.environ.get("AMALGKIT_DATA_ROOT")
     try:
         return _run(args)
+    except ReviewedExclusionError as error:
+        print(f"reviewed exclusions: {error}", file=sys.stderr)
+        return EXIT_USAGE
     except CohortError as error:
         print(f"cohort error: {error}")
         return EXIT_USAGE
@@ -621,7 +657,11 @@ def _run(args: argparse.Namespace) -> int:
     dest = args.dest.expanduser().resolve()
     if dest == data_root or data_root in dest.parents:
         raise SystemExit(f"--dest {dest} lies inside the data root; refusing to write into it")
-    cohort = load_frozen_cohort(args.cohort.expanduser(), expected_definition_sha256=args.cohort_definition_sha256)
+    cohort = load_frozen_cohort(
+        args.cohort.expanduser(),
+        definition_path=args.cohort_definition,
+        expected_definition_sha256=args.cohort_definition_sha256,
+    )
     lfs_globs = tuple(args.lfs_glob or ["*.h5"])
     requested = set(args.species or [])
     unknown = requested - set(cohort.species_names)
@@ -652,6 +692,8 @@ def _run(args: argparse.Namespace) -> int:
         tree_oid = result.stdout.strip()
         git_tree = repo, tree_oid
         tree = read_git_tree(repo, tree_oid, prefix)
+
+    ledger = reviewed_exclusions_from_args(args, cohort, git_tree[0] if git_tree is not None else None)
 
     def examine(species: str, context: SpeciesReuseContext, run: str, quant_root: Path) -> SampleExport:
         item = classify_sample(context, species, run, quant_root / run, lfs_globs)
@@ -694,7 +736,40 @@ def _run(args: argparse.Namespace) -> int:
         (item for item in items.values() if item.snapshot in {"new", "extend"}),
         key=lambda entry: (entry.species, entry.run),
     )
-    summary = build_summary(cohort, items, tree, species_names)
+    approved_exclusions: frozenset[tuple[str, str]] = frozenset()
+    projection = None
+    review_conflicts: list[dict[str, str]] = []
+    if ledger is not None:
+        occupied = set(tree)
+        quantified = {key for key, item in items.items() if item.snapshot in EXPORTED_STATES}
+        quantified.update(key for key, files in tree.items() if set(required_relpaths(key[1])) <= files.keys())
+        for entry in ledger.decisions:
+            if entry.species not in species_names:
+                continue
+            directory = dest / entry.species / entry.accession
+            if (
+                directory.parent.is_symlink() or directory.is_symlink()
+                or directory.exists() and (not directory.is_dir() or any(directory.iterdir()))
+            ):
+                occupied.add(entry.key)
+            item = items.get(entry.key)
+            if item is not None and item.snapshot == "conflict":
+                occupied.add(entry.key)
+        try:
+            projection = reconcile_reviewed_exclusions(
+                cohort, ledger, selected=species_names, quantified=quantified, occupied=occupied,
+            )
+            if git_tree is not None:
+                projection["snapshot_tree_oid"] = git_tree[1]
+        except ReviewedExclusionConflict as error:
+            review_conflicts = [
+                {"species": species, "run": run, "reason": "reviewed exclusion overlaps quantification evidence"}
+                for species, run in error.keys
+            ]
+        approved_exclusions = frozenset(
+            entry.key for entry in ledger.decisions if projection is not None and entry.species in species_names
+        )
+    summary = build_summary(cohort, items, tree, species_names, approved_exclusions=approved_exclusions)
     report: dict[str, Any] = {
         **summary,
         "mode": "execute" if args.execute else "plan",
@@ -706,7 +781,7 @@ def _run(args: argparse.Namespace) -> int:
             "bytes": sum(digest.size for item in to_publish for digest in item.to_copy),
         },
         "witnesses_kept": sum(1 for item in items.values() if "keeps its own" in item.reason),
-        "conflicts": [
+        "conflicts": review_conflicts + [
             {"species": item.species, "run": item.run, "reason": item.reason}
             for item in sorted(items.values(), key=lambda entry: (entry.species, entry.run))
             if item.snapshot == "conflict"
@@ -717,11 +792,20 @@ def _run(args: argparse.Namespace) -> int:
             if item.snapshot in {"not_reusable", "missing_payload"}
         ],
     }
+    if ledger is not None:
+        report["reviewed_publication"] = projection
+        if report["conflicts"]:
+            report["reviewed_conflicts"] = {
+                "commit": ledger.commit, "path": ledger.path, "sha256": ledger.sha256, "tasks": report["conflicts"],
+            }
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return EXIT_CONFLICT
     updates: dict[Path, str] = {}
     if args.inventory_dir is not None:
         try:
             updates = _prepare_inventory(
-                args.inventory_dir.expanduser().resolve(), cohort, items, tree, species_names, lfs_globs, git_tree
+                args.inventory_dir.expanduser().resolve(), cohort, items, tree, species_names, lfs_globs, git_tree,
+                approved_exclusions=approved_exclusions,
             )
         except (InventoryError, OSError, UnicodeError) as error:
             report["inventory_error"] = str(error)
