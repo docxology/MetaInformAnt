@@ -12,7 +12,9 @@ Usage:
 
 import argparse
 import logging
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # Add project to path
@@ -77,8 +79,6 @@ def download_sra_data(accessions: list[str], output_dir: Path, threads: int = 8)
 
 def align_reads(fastq_dir: Path, reference: Path, output_dir: Path, threads: int = 8):
     """Align FASTQ reads to reference genome using BWA."""
-    import subprocess
-
     logger.info(f"Aligning reads from {fastq_dir} to {reference}")
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -107,12 +107,27 @@ def align_reads(fastq_dir: Path, reference: Path, output_dir: Path, threads: int
 
         logger.info(f"  Aligning {sample_name}...")
 
-        # Run BWA MEM and SAMtools sort
-        cmd = f"bwa mem -t {threads} {reference} {fq1} {fq2} | samtools sort -@ {threads} -o {output_bam}"
+        # Run BWA MEM and SAMtools sort without a shell so paths with spaces or
+        # shell metacharacters are passed through as ordinary argv entries.
+        bwa_cmd = ["bwa", "mem", "-t", str(threads), str(reference), str(fq1), str(fq2)]
+        sort_cmd = ["samtools", "sort", "-@", str(threads), "-o", str(output_bam)]
 
         try:
-            subprocess.run(cmd, shell=True, check=True, capture_output=True)
-            subprocess.run(f"samtools index {output_bam}", shell=True, check=True)
+            bwa_proc = subprocess.Popen(bwa_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            sort_proc = subprocess.Popen(
+                sort_cmd, stdin=bwa_proc.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+            )
+            assert bwa_proc.stdout is not None
+            bwa_proc.stdout.close()
+            _, sort_stderr = sort_proc.communicate()
+            bwa_proc.wait()
+            if bwa_proc.returncode != 0:
+                raise subprocess.CalledProcessError(bwa_proc.returncode, bwa_cmd)
+            if sort_proc.returncode != 0:
+                raise subprocess.CalledProcessError(
+                    sort_proc.returncode, sort_cmd, stderr=sort_stderr.decode(errors="replace")
+                )
+            subprocess.run(["samtools", "index", str(output_bam)], check=True)
             logger.info(f"  ✓ {sample_name} aligned successfully")
             bam_files.append(output_bam)
         except subprocess.CalledProcessError as e:
@@ -124,8 +139,6 @@ def align_reads(fastq_dir: Path, reference: Path, output_dir: Path, threads: int
 
 def call_variants(bam_files: list[Path], reference: Path, output_vcf: Path, threads: int = 8):
     """Call variants from aligned BAM files using bcftools."""
-    import subprocess
-
     logger.info(f"Calling variants from {len(bam_files)} BAM files")
     output_vcf.parent.mkdir(parents=True, exist_ok=True)
 
@@ -133,20 +146,30 @@ def call_variants(bam_files: list[Path], reference: Path, output_vcf: Path, thre
         logger.info(f"  ✓ VCF already exists: {output_vcf}")
         return {"status": "success", "vcf_file": str(output_vcf)}
 
-    # Join BAM files
-    bam_list = " ".join(str(b) for b in bam_files)
-
-    # bcftools mpileup + call
-    cmd = f"bcftools mpileup -f {reference} -Ou {bam_list} | bcftools call -mv -Oz -o {output_vcf}"
+    # bcftools mpileup + call, piped without a shell
+    mpileup_cmd = ["bcftools", "mpileup", "-f", str(reference), "-Ou", *[str(b) for b in bam_files]]
+    call_cmd = ["bcftools", "call", "-mv", "-Oz", "-o", str(output_vcf)]
 
     try:
         logger.info("  Running bcftools mpileup and call...")
-        subprocess.run(cmd, shell=True, check=True)
-        subprocess.run(f"bcftools index {output_vcf}", shell=True, check=True)
+        with tempfile.TemporaryFile() as mpileup_stderr:
+            mpileup_proc = subprocess.Popen(mpileup_cmd, stdout=subprocess.PIPE, stderr=mpileup_stderr)
+            call_result = subprocess.run(call_cmd, stdin=mpileup_proc.stdout, capture_output=True, text=True)
+            assert mpileup_proc.stdout is not None
+            mpileup_proc.stdout.close()
+            mpileup_proc.wait()
+            if mpileup_proc.returncode != 0:
+                mpileup_stderr.seek(0)
+                mpileup_err = mpileup_stderr.read().decode(errors="replace")
+                raise subprocess.CalledProcessError(mpileup_proc.returncode, mpileup_cmd, stderr=mpileup_err)
+            call_result.check_returncode()
+        subprocess.run(["bcftools", "index", str(output_vcf)], check=True)
 
-        # Get variant count
-        result = subprocess.run(f"bcftools view -H {output_vcf} | wc -l", shell=True, capture_output=True, text=True)
-        n_variants = int(result.stdout.strip())
+        # Count variant records in Python instead of piping through `wc -l`.
+        view_result = subprocess.run(
+            ["bcftools", "view", "-H", str(output_vcf)], capture_output=True, text=True, check=True
+        )
+        n_variants = sum(1 for line in view_result.stdout.splitlines() if line)
 
         logger.info(f"  ✓ Called {n_variants:,} variants")
 

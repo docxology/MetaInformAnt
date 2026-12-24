@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from metainformant.gwas.analysis.calling import (
+    call_variants_bcftools,
     check_bcftools_available,
     check_gatk_available,
     merge_vcf_files,
@@ -66,3 +68,65 @@ def test_merge_vcf_files_empty_list(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="Must provide at least one VCF file"):
         merge_vcf_files([], output_vcf)
+
+
+def test_call_variants_bcftools_surfaces_verbose_mpileup_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failing mpileup with >64KB stderr must raise instead of hanging or succeeding (issue #232)."""
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    bcftools = fake_bin / "bcftools"
+    bcftools.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys\n"
+        "if '--version' in sys.argv:\n"
+        "    print('bcftools 1.0')\n"
+        "    sys.exit(0)\n"
+        "if len(sys.argv) > 1 and sys.argv[1] == 'mpileup':\n"
+        "    sys.stderr.write('mpileup warning line\\n' * 5000)\n"
+        "    sys.exit(2)\n"
+        "sys.exit(0)\n"
+    )
+    bcftools.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ['PATH']}")
+
+    with pytest.raises(subprocess.CalledProcessError) as excinfo:
+        call_variants_bcftools(
+            [tmp_path / "sample.bam"],
+            tmp_path / "ref.fa",
+            tmp_path / "out.vcf",
+        )
+
+    assert excinfo.value.returncode == 2
+    assert "mpileup warning line" in (excinfo.value.stderr or "")
+
+
+def test_call_variants_bcftools_reports_mpileup_exit_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A silent mpileup failure must still be surfaced, not masked by a clean call (issue #232)."""
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    bcftools = fake_bin / "bcftools"
+    bcftools.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys\n"
+        "if '--version' in sys.argv:\n"
+        "    print('bcftools 1.0')\n"
+        "    sys.exit(0)\n"
+        "if len(sys.argv) > 1 and sys.argv[1] == 'mpileup':\n"
+        "    sys.exit(1)\n"
+        "sys.exit(0)\n"
+    )
+    bcftools.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ['PATH']}")
+
+    with pytest.raises(subprocess.CalledProcessError) as excinfo:
+        call_variants_bcftools(
+            [tmp_path / "sample.bam"],
+            tmp_path / "ref.fa",
+            tmp_path / "out.vcf",
+        )
+
+    assert excinfo.value.returncode == 1

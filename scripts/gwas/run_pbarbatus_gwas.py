@@ -7,6 +7,7 @@ aligns them via BWA, calls variants via bcftools, and runs the complete GWAS pip
 
 from __future__ import annotations
 
+import gzip
 import os
 import shutil
 import subprocess
@@ -158,9 +159,13 @@ def download_and_call_variants(output_dir: Path, genome_dir: Path) -> Path:
         for fq in fastq_files[:2]:
             sub_fq = fq.with_suffix(".subset" + fq.suffix)
             if not sub_fq.exists():
-                # Take 40,000 lines = 10,000 reads using zcat
-                cmd = f"zcat {fq} | head -n 80000 | gzip > {sub_fq}"
-                subprocess.run(cmd, shell=True, check=True)
+                # Take 80,000 lines = 40,000 reads with the gzip module rather
+                # than a shell pipeline so filenames are never shell-parsed.
+                with gzip.open(fq, "rt") as source, gzip.open(sub_fq, "wt") as sink:
+                    for line_number, line in enumerate(source):
+                        if line_number >= 80000:
+                            break
+                        sink.write(line)
             subset_fastqs.append(sub_fq)
 
         cmd_bwa = ["bwa", "mem", "-t", "4", str(ref_fasta)] + [str(f) for f in subset_fastqs]

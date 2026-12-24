@@ -8,13 +8,16 @@
 # is pinned by commit (upstream tags and bioconda only publish x.y.0
 # releases), so it is never taken from bioconda. Native tools are pinned to
 # the versions that produced the existing quantifications: kallisto 0.52.0
-# (index_version 13) and sra-tools 3.4.1.
+# (index_version 13), sra-tools 3.4.1, seqkit 2.14.0 and fastp 1.4.0.
+# The base image is pinned by digest, micromamba is pinned by version and
+# verified against its SHA-256, and every native tool version is asserted
+# after install so a rebuild cannot silently drift.
 #
 # Build:  docker build -t metainformant-pipeline .
 # Run:    docker run -v $(pwd)/output:/app/output metainformant-pipeline
 # ─────────────────────────────────────────────────────────────────────────
 
-FROM python:3.14-slim AS base
+FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS base
 
 LABEL maintainer="docxology"
 LABEL description="MetaInformAnt amalgkit RNA-seq pipeline"
@@ -23,7 +26,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     KALLISTO_VERSION=0.52.0 \
-    SRA_TOOLKIT_VERSION=3.4.1
+    SRA_TOOLKIT_VERSION=3.4.1 \
+    SEQKIT_VERSION=2.14.0 \
+    FASTP_VERSION=1.4.0 \
+    MICROMAMBA_VERSION=2.0.5 \
+    MICROMAMBA_SHA256=ff1a10b46e9ee673bb672ac464d4787b4e9c3569b75816a56f76dddc0b1f07fc
 
 # ── System dependencies ─────────────────────────────────────────────────
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -71,16 +78,20 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /usr/local/bin/
 # Ensure all conda-installed tools (kallisto, seqkit, fastp) are on PATH.
 ENV PATH="/opt/conda/bin:${PATH}"
 RUN cd /tmp && \
-    wget -qO micromamba.tar.bz2 "https://micro.mamba.pm/api/micromamba/linux-64/latest" && \
+    wget -qO micromamba.tar.bz2 "https://micro.mamba.pm/api/micromamba/linux-64/${MICROMAMBA_VERSION}" && \
+    printf '%s  micromamba.tar.bz2\n' "${MICROMAMBA_SHA256}" | sha256sum -c - && \
     tar -xjf micromamba.tar.bz2 bin/micromamba && \
     export MAMBA_ROOT_PREFIX=/opt/conda && \
-    bin/micromamba create -y -p /opt/conda -c conda-forge -c bioconda "kallisto=${KALLISTO_VERSION}" seqkit fastp && \
+    bin/micromamba create -y -p /opt/conda -c conda-forge -c bioconda \
+        "kallisto=${KALLISTO_VERSION}" "seqkit=${SEQKIT_VERSION}" "fastp=${FASTP_VERSION}" && \
     rm -f /opt/conda/bin/kallisto_orig && \
     ln -s /opt/conda/bin/seqkit /usr/local/bin/seqkit && \
     ln -s /opt/conda/bin/fastp /usr/local/bin/fastp && \
     mv bin/micromamba /usr/local/bin/micromamba && \
     rm -rf /tmp/micromamba* bin && \
-    kallisto version | grep -q "${KALLISTO_VERSION}"
+    kallisto version | grep -q "${KALLISTO_VERSION}" && \
+    seqkit version | grep -q "${SEQKIT_VERSION}" && \
+    fastp --version 2>&1 | grep -q "${FASTP_VERSION}"
 
 # ── Application code and the locked Python environment ────────────────
 WORKDIR /app

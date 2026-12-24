@@ -8,6 +8,7 @@ quality control.
 from __future__ import annotations
 
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -98,13 +99,20 @@ def call_variants_bcftools(
     logger.info(f"Running bcftools variant calling: {' '.join(mpileup_cmd[:5])}...")
 
     try:
-        # Pipe mpileup output into call (no shell=True needed)
-        mpileup_proc = subprocess.Popen(mpileup_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        result = subprocess.run(call_cmd, stdin=mpileup_proc.stdout, capture_output=True, text=True)
-        assert mpileup_proc.stdout is not None
-        mpileup_proc.stdout.close()
-        mpileup_proc.wait()
-        result.check_returncode()
+        # Pipe mpileup output into call (no shell=True needed). stderr goes to
+        # a temp file rather than a pipe so a verbose mpileup can never fill the
+        # pipe buffer and deadlock the downstream ``bcftools call``.
+        with tempfile.TemporaryFile() as mpileup_stderr:
+            mpileup_proc = subprocess.Popen(mpileup_cmd, stdout=subprocess.PIPE, stderr=mpileup_stderr)
+            result = subprocess.run(call_cmd, stdin=mpileup_proc.stdout, capture_output=True, text=True)
+            assert mpileup_proc.stdout is not None
+            mpileup_proc.stdout.close()
+            mpileup_proc.wait()
+            if mpileup_proc.returncode != 0:
+                mpileup_stderr.seek(0)
+                mpileup_err = mpileup_stderr.read().decode(errors="replace")
+                raise subprocess.CalledProcessError(mpileup_proc.returncode, mpileup_cmd, stderr=mpileup_err)
+            result.check_returncode()
 
         # Convert BCF to VCF
         view_result = subprocess.run(view_cmd, capture_output=True, text=True)

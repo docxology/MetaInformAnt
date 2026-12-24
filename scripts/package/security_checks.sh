@@ -10,7 +10,7 @@
 #      audited in place against OSV, which carries both GitHub (GHSA) and PyPA
 #      (PYSEC) advisories (no pip, no virtual environment, nothing installed)
 #   3. grep audit for shell-execution and path-traversal patterns in
-#      maintained src/ paths
+#      maintained src/ and scripts/ paths
 #
 # Gate policy: medium-and-higher severity bandit findings, any pip-audit
 # vulnerability, any locked dependency pip-audit could not audit, and any
@@ -49,6 +49,7 @@ REPO_ROOT="$(get_repo_root)"
 cd "$REPO_ROOT"
 
 SRC_DIR="src/metainformant"
+SCRIPTS_DIR="scripts"
 BASELINE_FILE="$SCRIPT_DIR/security_baseline.txt"
 OUTPUT_DIR="output"
 BANDIT_JSON="$OUTPUT_DIR/security_bandit.json"
@@ -90,7 +91,7 @@ run_deps() {
 }
 
 run_patterns() {
-    print_status "INFO" "Pattern audit: shell-execution and path-traversal greps over $SRC_DIR..."
+    print_status "INFO" "Pattern audit: shell-execution and path-traversal greps over $SRC_DIR and $SCRIPTS_DIR..."
     rm -f "$PATTERN_AUDIT_TXT" "$PATTERN_TRAVERSAL_TXT"
     local rc=0
     # Blocking shell-execution patterns: any hit means arguments or code reach
@@ -105,7 +106,7 @@ run_patterns() {
         -e 'os\.popen\(' \
         -e '(^|[^A-Za-z0-9_.])eval\(' \
         -e '(^|[^A-Za-z0-9_.])exec\(' \
-        "$SRC_DIR" 2>/dev/null > "$PATTERN_AUDIT_TXT.raw" || rc=$?
+        "$SRC_DIR" "$SCRIPTS_DIR" 2>/dev/null > "$PATTERN_AUDIT_TXT.raw" || rc=$?
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
         print_status "ERROR" "Pattern audit grep failed with exit $rc"
         exit "$rc"

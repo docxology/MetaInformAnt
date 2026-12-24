@@ -36,6 +36,11 @@ __all__ = ["MCPServer", "build_default_registry", "serve_stdio"]
 
 PROTOCOL_VERSION = "2024-11-05"
 
+# Protocol versions this server implements. On initialize we reply with the
+# client's version when we support it, otherwise with PROTOCOL_VERSION (MCP
+# spec: the server answers an unknown requested version with its own).
+SUPPORTED_PROTOCOL_VERSIONS = (PROTOCOL_VERSION,)
+
 # JSON-RPC error codes used by this server.
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
@@ -70,7 +75,7 @@ class MCPServer:
                 "uri": "metainformant://capabilities",
                 "name": "METAINFORMANT MCP capability index",
                 "description": (
-                    "Lists registered tools, their schemas, and the JSON-RPC methods " "this server implements."
+                    "Lists registered tools, their schemas, and the JSON-RPC methods this server implements."
                 ),
                 "mimeType": "application/json",
             },
@@ -78,8 +83,7 @@ class MCPServer:
                 "uri": "metainformant://methods",
                 "name": "METAINFORMANT method documentation",
                 "description": (
-                    "Human-readable documentation of supported JSON-RPC methods and "
-                    "how to connect a client over stdio."
+                    "Human-readable documentation of supported JSON-RPC methods and how to connect a client over stdio."
                 ),
                 "mimeType": "text/markdown",
             },
@@ -146,7 +150,11 @@ class MCPServer:
 
         if method == "initialize":
             requested = params.get("protocolVersion")
-            version = requested if isinstance(requested, str) else PROTOCOL_VERSION
+            version = (
+                requested
+                if isinstance(requested, str) and requested in SUPPORTED_PROTOCOL_VERSIONS
+                else PROTOCOL_VERSION
+            )
             return {
                 "jsonrpc": "2.0",
                 "id": request_id,

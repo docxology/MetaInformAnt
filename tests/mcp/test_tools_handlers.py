@@ -291,3 +291,29 @@ def test_math_popgen_summary_reports_honest_fst_key() -> None:
     result = math_tools._handle_popgen_summary(0.3)
     assert "expected_heterozygosity_hw" not in result
     assert 0.0 <= result["fst_example_p_vs_1_minus_p"] <= 1.0
+
+
+def test_rna_tau_filters_once_and_matches_compute_tau(tmp_path: Path) -> None:
+    """rna_tau must threshold expression once, not twice (issue #231)."""
+
+    from metainformant.rna.analysis.tissue_specificity import compute_tau, filter_low_expression
+
+    rng = np.random.default_rng(11)
+    expression = pd.DataFrame(
+        rng.gamma(shape=2.0, scale=5.0, size=(100, 5)),
+        columns=[f"t{i}" for i in range(5)],
+        index=[f"g{i}" for i in range(100)],
+    )
+    table = tmp_path / "expr.tsv"
+    expression.to_csv(table, sep="\t")
+
+    result = rna_tools._handle_tau(str(table), str(tmp_path / "out"), lowest_fraction=0.10)
+
+    single_pass = filter_low_expression(expression, lowest_fraction=0.10)
+    expected = compute_tau(expression, lowest_fraction=0.10)
+    assert result["n_genes_input"] == 100
+    assert result["n_genes_used"] == int(single_pass.shape[0]) == int(expected.notna().sum())
+
+    written = pd.read_csv(tmp_path / "out" / "tau_per_gene.csv", index_col="gene")
+    assert written["tau"].notna().sum() == int(expected.notna().sum())
+    pd.testing.assert_series_equal(written["tau"].dropna(), expected.dropna(), check_names=False)
