@@ -9,6 +9,7 @@ import json
 import math
 import os
 import shlex
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -289,6 +290,13 @@ def _merge_sanity_reports(
     )
 
 
+def _amalgkit_executable(environment: dict[str, str] | None = None) -> str:
+    """Locate the amalgkit console script, preferring PATH over the venv sibling."""
+
+    located = shutil.which("amalgkit", path=(environment or os.environ).get("PATH"))
+    return located or str(Path(sys.executable).with_name("amalgkit"))
+
+
 def _run_sanity(
     work: Path,
     stage_metadata: Path,
@@ -302,10 +310,11 @@ def _run_sanity(
 
     outputs: list[bytes] = []
     scopes: list[tuple[str, Path, Path]] = []
+    environment = subprocess_options.get("env")
     for scope, metadata, scope_root, command in sanity_commands(
         work, stage_metadata, quant_metadata, threads, settings
     ):
-        command[0] = str(Path(sys.executable).with_name("amalgkit"))
+        command[0] = _amalgkit_executable(environment)
         log.write(shlex.join(command) + "\n")
         log.flush()
         process = subprocess.run(
@@ -438,7 +447,7 @@ def _run_species(
                 _atomic_write_bytes(directory / "summary.txt", summary)
             else:
                 command = stage_command(step, work, metadata, threads, settings[step])
-                command[0] = str(Path(sys.executable).with_name("amalgkit"))
+                command[0] = _amalgkit_executable(subprocess_options.get("env"))
                 log.write(shlex.join(command) + "\n")
                 log.flush()
                 process = subprocess.run(

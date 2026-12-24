@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from metainformant.rna.core.sample_utils import find_quantification_file
@@ -293,23 +294,28 @@ def align_reads(
 
     # Pipe through samtools sort
     logger.info(f"Aligning {len(fastqs)} FASTQ file(s)...")
-    hisat2_proc = subprocess.Popen(hisat2_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     sort_cmd = ["samtools", "sort", "-@", str(threads), "-o", str(output_bam)]
-    sort_proc = subprocess.Popen(sort_cmd, stdin=hisat2_proc.stdout, stderr=subprocess.PIPE)
+    # Redirect HISAT2 stderr to a temp file instead of a pipe: a verbose
+    # hisat2 can fill the 64 KiB pipe buffer and deadlock samtools sort.
+    with tempfile.TemporaryFile() as hisat2_stderr_file:
+        hisat2_proc = subprocess.Popen(hisat2_cmd, stdout=subprocess.PIPE, stderr=hisat2_stderr_file)
+        sort_proc = subprocess.Popen(sort_cmd, stdin=hisat2_proc.stdout, stderr=subprocess.PIPE)
 
-    assert hisat2_proc.stdout is not None
-    hisat2_proc.stdout.close()
-    sort_stderr = sort_proc.communicate()[1].decode()
-    assert hisat2_proc.stderr is not None
-    hisat2_stderr = hisat2_proc.stderr.read().decode()
-    hisat2_proc.wait()
+        assert hisat2_proc.stdout is not None
+        hisat2_proc.stdout.close()
+        sort_stderr = sort_proc.communicate()[1].decode(errors="replace")
+        hisat2_proc.wait()
+        hisat2_stderr_file.seek(0)
+        hisat2_stderr = hisat2_stderr_file.read().decode(errors="replace")
 
     if hisat2_proc.returncode != 0:
         logger.error(f"HISAT2 failed:\n{hisat2_stderr[:500]}")
+        output_bam.unlink(missing_ok=True)
         return False
 
     if sort_proc.returncode != 0:
         logger.error(f"samtools sort failed:\n{sort_stderr[:500]}")
+        output_bam.unlink(missing_ok=True)
         return False
 
     # Index the BAM
@@ -375,18 +381,27 @@ def call_variants(bam_path: Path, ref_fasta: Path, output_vcf: Path) -> bool:
         str(output_vcf),
     ]
 
-    mpileup_proc = subprocess.Popen(mpileup_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    call_proc = subprocess.Popen(call_cmd, stdin=mpileup_proc.stdout, stderr=subprocess.PIPE)
+    # mpileup stderr goes to a temp file rather than a pipe so a verbose
+    # mpileup can never fill the pipe buffer and deadlock bcftools call.
+    with tempfile.TemporaryFile() as mpileup_stderr_file:
+        mpileup_proc = subprocess.Popen(mpileup_cmd, stdout=subprocess.PIPE, stderr=mpileup_stderr_file)
+        call_proc = subprocess.Popen(call_cmd, stdin=mpileup_proc.stdout, stderr=subprocess.PIPE)
 
-    assert mpileup_proc.stdout is not None
-    mpileup_proc.stdout.close()
-    call_stderr = call_proc.communicate()[1].decode()
-    assert mpileup_proc.stderr is not None
-    mpileup_proc.stderr.read().decode()
-    mpileup_proc.wait()
+        assert mpileup_proc.stdout is not None
+        mpileup_proc.stdout.close()
+        call_stderr = call_proc.communicate()[1].decode(errors="replace")
+        mpileup_proc.wait()
+        mpileup_stderr_file.seek(0)
+        mpileup_stderr = mpileup_stderr_file.read().decode(errors="replace")
+
+    if mpileup_proc.returncode != 0:
+        logger.error(f"bcftools mpileup failed:\n{mpileup_stderr[:500]}")
+        output_vcf.unlink(missing_ok=True)
+        return False
 
     if call_proc.returncode != 0:
         logger.error(f"bcftools call failed:\n{call_stderr[:500]}")
+        output_vcf.unlink(missing_ok=True)
         return False
 
     # Index VCF

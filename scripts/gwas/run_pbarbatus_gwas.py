@@ -12,7 +12,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from typing import BinaryIO
 
 # Add project to path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
@@ -87,6 +89,39 @@ def download_genome_annotation(output_dir: Path) -> Path:
     return genome_dir
 
 
+def _read_temp_stderr(handle: BinaryIO) -> str:
+    handle.seek(0)
+    return handle.read().decode("utf-8", errors="replace").strip()
+
+
+def _run_pipeline(stage: str, upstream_cmd: list[str], downstream_cmd: list[str], output_path: Path) -> bool:
+    """Run ``upstream_cmd | downstream_cmd``, checking both stages and cleaning partial output."""
+
+    with tempfile.TemporaryFile() as upstream_err_file, tempfile.TemporaryFile() as downstream_err_file:
+        upstream = subprocess.Popen(upstream_cmd, stdout=subprocess.PIPE, stderr=upstream_err_file)
+        downstream = subprocess.Popen(
+            downstream_cmd, stdin=upstream.stdout, stdout=subprocess.DEVNULL, stderr=downstream_err_file
+        )
+        assert upstream.stdout is not None
+        upstream.stdout.close()
+        downstream.communicate()
+        upstream.wait()
+        upstream_stderr = _read_temp_stderr(upstream_err_file)
+        downstream_stderr = _read_temp_stderr(downstream_err_file)
+
+    if upstream.returncode != 0 or downstream.returncode != 0:
+        logger.error(
+            f"{stage} failed (upstream exit {upstream.returncode}, downstream exit {downstream.returncode})."
+        )
+        if upstream_stderr:
+            logger.error(f"Upstream stderr:\n{upstream_stderr[-1000:]}")
+        if downstream_stderr:
+            logger.error(f"Downstream stderr:\n{downstream_stderr[-1000:]}")
+        output_path.unlink(missing_ok=True)
+        return False
+    return True
+
+
 def download_and_call_variants(output_dir: Path, genome_dir: Path) -> Path:
     """Download SRA FASTQs, align with BWA, and call variants with BCFtools."""
     sra_dir = output_dir / "sra"
@@ -148,9 +183,9 @@ def download_and_call_variants(output_dir: Path, genome_dir: Path) -> Path:
             continue
 
         bam_path = bam_dir / f"{run}.bam"
-        bam_files.append(bam_path)
 
-        if bam_path.exists():
+        if bam_path.exists() and bam_path.stat().st_size > 0:
+            bam_files.append(bam_path)
             continue
 
         logger.info(f"Subsetting and aligning {run} with BWA MEM...")
@@ -171,12 +206,13 @@ def download_and_call_variants(output_dir: Path, genome_dir: Path) -> Path:
         cmd_bwa = ["bwa", "mem", "-t", "4", str(ref_fasta)] + [str(f) for f in subset_fastqs]
         cmd_sort = ["samtools", "sort", "-@", "4", "-o", str(bam_path)]
 
-        p1 = subprocess.Popen(cmd_bwa, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        p2 = subprocess.Popen(cmd_sort, stdin=p1.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        p1.stdout.close()
-        p2.communicate()
-        if p2.returncode != 0:
-            logger.error(f"Alignment failed for {run}")
+        if not _run_pipeline(f"Alignment for {run}", cmd_bwa, cmd_sort, bam_path):
+            sys.exit(1)
+        if not bam_path.is_file() or bam_path.stat().st_size == 0:
+            logger.error(f"Alignment for {run} produced no BAM output.")
+            bam_path.unlink(missing_ok=True)
+            sys.exit(1)
+        bam_files.append(bam_path)
 
     if not bam_files:
         logger.error("No BAM files generated. Cannot proceed.")
@@ -188,13 +224,11 @@ def download_and_call_variants(output_dir: Path, genome_dir: Path) -> Path:
     cmd_mpileup = ["bcftools", "mpileup", "-Ou", "-f", str(ref_fasta)] + [str(b) for b in bam_files]
     cmd_call = ["bcftools", "call", "-vmO", "v", "-o", str(vcf_path)]
 
-    p1 = subprocess.Popen(cmd_mpileup, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    p2 = subprocess.Popen(cmd_call, stdin=p1.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    p1.stdout.close()
-    p2.communicate()
-
-    if p2.returncode != 0:
-        logger.error("Variant calling failed.")
+    if not _run_pipeline("Variant calling", cmd_mpileup, cmd_call, vcf_path):
+        sys.exit(1)
+    if not vcf_path.is_file() or vcf_path.stat().st_size == 0:
+        logger.error("Variant calling produced no VCF output.")
+        vcf_path.unlink(missing_ok=True)
         sys.exit(1)
 
     logger.info(f"VCF generated at {vcf_path}")

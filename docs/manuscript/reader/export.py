@@ -36,6 +36,7 @@ def main() -> None:
     figures = destination / "output/figures"
     for directory in (source, data, figures):
         directory.mkdir(parents=True)
+    (source / "figures").mkdir()
     for name in ("01_scope.md", "02_table_check.md", "config.yaml", "references.bib"):
         shutil.copy2(PROFILE / name, source / name)
 
@@ -54,8 +55,10 @@ def main() -> None:
     bars = ax.bar(groups, counts, color="#27627a")
     ax.bar_label(bars, padding=3)
     ax.set(xlabel="Invented group", ylabel="Count", ylim=(0, max(counts) + 1))
-    fig.savefig(figures / "synthetic_table_counts.png", dpi=180)
+    chart = figures / "synthetic_table_counts.png"
+    fig.savefig(chart, dpi=180)
     plt.close(fig)
+    shutil.copyfile(chart, source / "figures" / "synthetic_table_counts.png")
 
 
 if __name__ == "__main__":

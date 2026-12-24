@@ -128,6 +128,7 @@ def main() -> None:
     )
     for directory in (source, data, figures):
         directory.mkdir(parents=True)
+    (source / "figures").mkdir()
     for item in sorted(PROFILE.glob("[0-9][0-9]_*.md")) + [PROFILE / "config.yaml", PROFILE / "references.bib"]:
         shutil.copyfile(item, source / item.name)
 
@@ -145,7 +146,9 @@ def main() -> None:
     checked = io.load_json(receipt)
     if checked["cases"] != results:
         raise ValueError("JSON receipt changed during serialization")
-    render_evidence(checked["cases"], figures / "table_contract.png")
+    figure = figures / "table_contract.png"
+    render_evidence(checked["cases"], figure)
+    shutil.copyfile(figure, source / "figures" / "table_contract.png")
 
 
 if __name__ == "__main__":

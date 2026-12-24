@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import sys
 from io import StringIO
 from pathlib import Path
 
-from metainformant.rna.engine import finalization
 from metainformant.rna.engine.finalization import _run_sanity, sanity_commands
 
 SETTINGS = {"check": "quant,merge,finalize", "strict": True, "strict_level": "error", "quiet": True}
@@ -163,7 +163,7 @@ def test_sanity_fixture_retains_downstream_filtered_run_and_flags_genuine_orphan
     stub = bin_dir / "amalgkit"
     stub.write_text(STUB_AMALGKIT.format(python=sys.executable))
     stub.chmod(0o755)
-    monkeypatch.setattr(finalization.sys, "executable", str(bin_dir / "python"))
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
 
     log = StringIO()
     summary = _run_sanity(
