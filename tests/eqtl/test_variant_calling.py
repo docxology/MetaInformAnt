@@ -8,6 +8,7 @@ real-implementation policy: no test doubles, real subprocess or skip).
 from __future__ import annotations
 
 import gzip
+import os
 import shutil
 from pathlib import Path
 
@@ -110,3 +111,123 @@ class TestBuildHisat2Index:
         first_mtime = (out_dir / ".index_built").stat().st_mtime_ns
         build_hisat2_index(fasta, out_dir)
         assert (out_dir / ".index_built").stat().st_mtime_ns == first_mtime
+
+
+def _write_fake_tool(bin_dir: Path, name: str, body: str) -> None:
+    tool = bin_dir / name
+    tool.write_text("#!/usr/bin/env python3\n" + body, encoding="utf-8")
+    tool.chmod(0o755)
+
+
+def _prepend_path(monkeypatch: pytest.MonkeyPatch, bin_dir: Path) -> None:
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+
+class TestCallVariantsPipelineFailures:
+    """The mpileup | call pipeline must report upstream failures (issue #240)."""
+
+    @pytest.mark.parametrize("verbose", [False, True])
+    def test_mpileup_failure_returns_false_and_removes_partial_vcf(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verbose: bool
+    ) -> None:
+        from metainformant.eqtl.workflow.variant_calling import call_variants
+
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        warn = "sys.stderr.write('mpileup warning line\\n' * 5000)\n" if verbose else ""
+        _write_fake_tool(
+            bin_dir,
+            "bcftools",
+            "import sys\n"
+            "if len(sys.argv) > 1 and sys.argv[1] == 'mpileup':\n"
+            f"    {warn}"
+            "    sys.exit(2)\n"
+            "if len(sys.argv) > 1 and sys.argv[1] == 'call':\n"
+            "    out = sys.argv[sys.argv.index('-o') + 1]\n"
+            "    open(out, 'w').write('##fileformat=VCFv4.2\\n')\n"
+            "    sys.exit(0)\n"
+            "sys.exit(0)\n",
+        )
+        _prepend_path(monkeypatch, bin_dir)
+
+        bam = tmp_path / "sample.bam"
+        bam.write_bytes(b"bam")
+        ref = tmp_path / "ref.fa"
+        ref.write_text(">chr1\n" + "ACGT" * 20 + "\n")
+        (tmp_path / "ref.fa.fai").write_text("chr1\t80\t6\t80\t81\n")
+        vcf = tmp_path / "out.vcf"
+
+        assert call_variants(bam, ref, vcf) is False
+        assert not vcf.exists()
+
+    def test_call_failure_returns_false_and_removes_partial_vcf(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from metainformant.eqtl.workflow.variant_calling import call_variants
+
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        _write_fake_tool(
+            bin_dir,
+            "bcftools",
+            "import sys\n"
+            "if len(sys.argv) > 1 and sys.argv[1] == 'mpileup':\n"
+            "    sys.stdout.write('data')\n"
+            "    sys.exit(0)\n"
+            "if len(sys.argv) > 1 and sys.argv[1] == 'call':\n"
+            "    out = sys.argv[sys.argv.index('-o') + 1]\n"
+            "    open(out, 'w').write('##fileformat=VCFv4.2\\n')\n"
+            "    sys.exit(3)\n"
+            "sys.exit(0)\n",
+        )
+        _prepend_path(monkeypatch, bin_dir)
+
+        bam = tmp_path / "sample.bam"
+        bam.write_bytes(b"bam")
+        ref = tmp_path / "ref.fa"
+        ref.write_text(">chr1\n" + "ACGT" * 20 + "\n")
+        (tmp_path / "ref.fa.fai").write_text("chr1\t80\t6\t80\t81\n")
+        vcf = tmp_path / "out.vcf"
+
+        assert call_variants(bam, ref, vcf) is False
+        assert not vcf.exists()
+
+
+class TestAlignReadsPipelineFailures:
+    """HISAT2 stderr is drained and an upstream failure removes the partial BAM (issue #240)."""
+
+    @pytest.mark.parametrize("verbose", [False, True])
+    def test_hisat2_failure_returns_false_and_removes_partial_bam(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verbose: bool
+    ) -> None:
+        from metainformant.eqtl.workflow.variant_calling import align_reads
+
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        warn = "sys.stderr.write('hisat2 warning line\\n' * 5000)\n" if verbose else ""
+        _write_fake_tool(
+            bin_dir,
+            "hisat2",
+            "import sys\n" + warn + "sys.exit(2)\n",
+        )
+        _write_fake_tool(
+            bin_dir,
+            "samtools",
+            "import sys\n"
+            "if len(sys.argv) > 1 and sys.argv[1] == 'sort':\n"
+            "    out = sys.argv[sys.argv.index('-o') + 1]\n"
+            "    open(out, 'wb').write(b'partial bam')\n"
+            "    sys.exit(0)\n"
+            "sys.exit(0)\n",
+        )
+        _prepend_path(monkeypatch, bin_dir)
+
+        fastq_a = tmp_path / "reads_1.fastq"
+        fastq_b = tmp_path / "reads_2.fastq"
+        fastq_a.write_text("@r\nACGT\n+\nIIII\n")
+        fastq_b.write_text("@r\nACGT\n+\nIIII\n")
+        bam = tmp_path / "out.bam"
+
+        assert align_reads([fastq_a, fastq_b], tmp_path / "index", bam) is False
+        assert not bam.exists()
+
