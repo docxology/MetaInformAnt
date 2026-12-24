@@ -325,6 +325,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   document `rna.amalgkit.genome_prep` directly.
 
 ### Fixed
+- `rna.engine.finalization` no longer presents a cohort quantification filtered
+  during `wsfilter`/`finalize` as an `orphan_output`. Scoped sanity checks now
+  evaluate `quant` membership against the frozen eligible cohort metadata and
+  `merge,finalize` coverage against the stage-specific filtered metadata,
+  preserving genuine orphan detection and strict error-level sanity (#228).
 - `rna.engine.quant_import` called a damaged destination copy
   `exists_identical`. Its default comparison trusted the sidecar bytes and file
   sizes (`identity_basis` `sidecar_bytes+sizes`), but blocks overwritten in
