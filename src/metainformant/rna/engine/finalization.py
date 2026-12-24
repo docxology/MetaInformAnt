@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import math
 import os
@@ -149,6 +151,178 @@ def stage_command(stage: str, work: Path, metadata: Path, threads: int, settings
     )
 
 
+_SANITY_SUMMARY_COLUMNS = (
+    "check",
+    "target_type",
+    "checked_count",
+    "available_count",
+    "unavailable_count",
+    "warning_count",
+    "issue_count",
+    "status",
+    "scanned_path",
+    "missing_report_path",
+    "rerun_manifest_path",
+    "example_targets",
+)
+_SANITY_ISSUE_COLUMNS = (
+    "check",
+    "severity",
+    "issue_type",
+    "target_type",
+    "target_id",
+    "path",
+    "message",
+    "suggested_action",
+)
+
+
+def _sanity_scopes(settings: dict[str, Any]) -> list[tuple[str, str]]:
+    """Split the configured sanity checks by metadata scope."""
+
+    requested = [
+        check.strip() for check in str(settings.get("check", "quant,merge,finalize")).split(",") if check.strip()
+    ]
+    scopes: list[tuple[str, str]] = []
+    quant_checks = [check for check in requested if check == "quant"]
+    downstream_checks = [check for check in requested if check != "quant"]
+    if quant_checks:
+        scopes.append(("quant", ",".join(quant_checks)))
+    if downstream_checks:
+        scopes.append(("downstream", ",".join(downstream_checks)))
+    return scopes
+
+
+def sanity_commands(
+    work: Path,
+    stage_metadata: Path,
+    quant_metadata: Path,
+    threads: int,
+    settings: dict[str, Any],
+) -> list[tuple[str, Path, Path, list[str]]]:
+    """Build per-scope sanity invocations.
+
+    Amalgkit 0.16.108 evaluates all selected checks from one ``--metadata``
+    table after dropping rows whose ``exclusion`` is not ``no``.  A run
+    excluded during wsfilter/finalize is still a legitimate cohort
+    quantification, so quantification membership is evaluated against the
+    frozen eligible cohort, while merge/finalize coverage uses the
+    stage-specific filtered metadata.  Returns ``(scope, metadata, root,
+    command)`` tuples.
+    """
+
+    commands: list[tuple[str, Path, Path, list[str]]] = []
+    for scope, checks in _sanity_scopes(settings):
+        scope_root = work / "sanity" / scope
+        metadata = quant_metadata if scope == "quant" else stage_metadata
+        options: dict[str, Any] = {**settings, "check": checks}
+        if scope == "quant":
+            options["quant_dir"] = work / "quant"
+        else:
+            options["merge_dir"] = work / "merge"
+            options["finalize_dir"] = work / "finalize"
+        command = stage_command("sanity", scope_root, metadata, threads, options)
+        commands.append((scope, metadata, scope_root, command))
+    return commands
+
+
+def _write_sanity_tsv(path: Path, rows: list[dict[str, Any]], columns: tuple[str, ...]) -> None:
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=columns, delimiter="\t", extrasaction="ignore", lineterminator="\n")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({column: row.get(column, "") for column in columns})
+    _atomic_write_bytes(path, buffer.getvalue().encode("utf-8"))
+
+
+def _merge_sanity_reports(
+    destination: Path,
+    scopes: list[tuple[str, Path, Path]],
+    stage_metadata: Path,
+) -> None:
+    """Collect per-scope upstream sanity artifacts beneath one directory.
+
+    ``scopes`` holds ``(scope, metadata, upstream_sanity_directory)`` tuples.
+    The per-check run manifests are copied to the top-level sanity directory
+    so their documented locations stay stable.
+    """
+
+    summary: list[dict[str, Any]] = []
+    issues: list[dict[str, Any]] = []
+    requested: list[str] = []
+    metadata_scopes: dict[str, str] = {}
+    schema_version: Any = 1
+    for scope, metadata, directory in scopes:
+        report_path = directory / "sanity_report.json"
+        if report_path.is_file():
+            payload = json.loads(report_path.read_text(encoding="utf-8"))
+            if isinstance(payload, dict):
+                schema_version = payload.get("schema_version", schema_version)
+                for row in payload.get("summary", []):
+                    if isinstance(row, dict):
+                        summary.append(row)
+                        check = str(row.get("check", "")).strip()
+                        if check and check not in requested:
+                            requested.append(check)
+                issues.extend(issue for issue in payload.get("issues", []) if isinstance(issue, dict))
+                metadata_scopes[scope] = str(metadata)
+        for pattern in ("SRA_IDs_without_*.txt", "species_without_index.txt", "rerun_*_*.txt"):
+            for artifact in sorted(directory.glob(pattern)):
+                if artifact.is_file() and not artifact.is_symlink():
+                    _atomic_write_bytes(destination / artifact.name, artifact.read_bytes())
+    _write_sanity_tsv(destination / "sanity_summary.tsv", summary, _SANITY_SUMMARY_COLUMNS)
+    _write_sanity_tsv(destination / "sanity_issues.tsv", issues, _SANITY_ISSUE_COLUMNS)
+    report = {
+        "schema_version": schema_version,
+        "out_dir": str(destination.parent),
+        "metadata_path": str(stage_metadata),
+        "metadata_scopes": metadata_scopes,
+        "requested_checks": requested,
+        "summary": summary,
+        "issues": issues,
+        "summary_path": str(destination / "sanity_summary.tsv"),
+        "issues_path": str(destination / "sanity_issues.tsv"),
+    }
+    _atomic_write_bytes(
+        destination / "sanity_report.json",
+        (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+    )
+
+
+def _run_sanity(
+    work: Path,
+    stage_metadata: Path,
+    quant_metadata: Path,
+    threads: int,
+    settings: dict[str, Any],
+    log: TextIO,
+    subprocess_options: dict[str, Any],
+) -> bytes:
+    """Run the scoped sanity invocations and combine their results."""
+
+    outputs: list[bytes] = []
+    scopes: list[tuple[str, Path, Path]] = []
+    for scope, metadata, scope_root, command in sanity_commands(
+        work, stage_metadata, quant_metadata, threads, settings
+    ):
+        command[0] = str(Path(sys.executable).with_name("amalgkit"))
+        log.write(shlex.join(command) + "\n")
+        log.flush()
+        process = subprocess.run(
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, **subprocess_options
+        )
+        log.write(process.stdout.decode("utf-8", errors="replace"))
+        log.flush()
+        if process.returncode or not process.stdout.strip():
+            raise RuntimeError(f"SANITY ({scope}) failed or produced no summary")
+        outputs.append(process.stdout.strip())
+        scopes.append((scope, metadata, scope_root / "sanity"))
+    destination = work / "sanity"
+    destination.mkdir(exist_ok=True)
+    _merge_sanity_reports(destination, scopes, stage_metadata)
+    return b"\n".join(outputs) + b"\n"
+
+
 def _expected_runs(cohort: FrozenCohort, species: str, snapshot: dict[str, Any]) -> tuple[set[str], set[str]]:
     binding = snapshot["cohort_binding"]
     if (
@@ -235,6 +409,7 @@ def _run_species(
     prior: dict[str, dict[str, Any]] = {}
     rebuilt = False
     working_metadata = metadata.name
+    quant_metadata = metadata
     descriptor = lock.child_fd
     subprocess_options = {
         "cwd": root,
@@ -255,23 +430,17 @@ def _run_species(
         else:
             if not rebuilt and freshness["reason"]:
                 _report(f"  {step.upper()} will rerun: {freshness['reason']}", log)
-            command = stage_command(step, work, metadata, threads, settings[step])
-            command[0] = str(Path(sys.executable).with_name("amalgkit"))
             _report(f"  {step.upper()} effective settings: {json.dumps(settings[step], sort_keys=True)}", log)
-            log.write(shlex.join(command) + "\n")
-            log.flush()
             if step == "sanity":
-                process = subprocess.run(
-                    command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, **subprocess_options
-                )
-                log.buffer.write(process.stdout)
-                log.flush()
-                if process.returncode or not process.stdout.strip():
-                    raise RuntimeError("SANITY failed or produced no summary")
                 directory = work / "sanity"
                 directory.mkdir(exist_ok=True)
-                _atomic_write_bytes(directory / "summary.txt", process.stdout)
+                summary = _run_sanity(work, metadata, quant_metadata, threads, settings[step], log, subprocess_options)
+                _atomic_write_bytes(directory / "summary.txt", summary)
             else:
+                command = stage_command(step, work, metadata, threads, settings[step])
+                command[0] = str(Path(sys.executable).with_name("amalgkit"))
+                log.write(shlex.join(command) + "\n")
+                log.flush()
                 process = subprocess.run(
                     command, stdout=log, stderr=subprocess.STDOUT, check=False, **subprocess_options
                 )

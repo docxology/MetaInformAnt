@@ -498,6 +498,18 @@ case $? in
 esac
 ```
 
+## Metadata scope in MetaInformAnt finalization
+
+Amalgkit evaluates every selected check from one `--metadata` table after
+dropping rows whose `exclusion` is not `no`. MetaInformAnt's finalizer
+therefore runs two scoped checks: `quant` against the frozen eligible cohort
+metadata, and `merge,finalize` against the stage-specific filtered metadata.
+A cohort quantification filtered during `wsfilter`/`finalize` is intentionally
+retained and is not an `orphan_output`; directories outside the eligible
+cohort and missing expected quantifications are still flagged by the pinned
+Amalgkit build. See
+[`../../downstream_contracts.md`](../../downstream_contracts.md) §7.2.
+
 ## References
 
 - **METAINFORMANT Workflow**: `docs/rna/workflow.md`

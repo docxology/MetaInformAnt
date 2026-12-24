@@ -257,6 +257,31 @@ before emitting `stale_output`. MetaInformAnt's strict
 check would consume (`reference_manifest_sha256`, `config_sha256`,
 `quantification_inputs[].sha256`, `output_manifest[].sha256`).
 
+## 7.2 Sanity metadata scope (quantification vs downstream)
+
+Amalgkit 0.16.108's `sanity` evaluates every selected check from one
+`--metadata` table after dropping rows whose `exclusion` is not `no`. A run
+filtered by `wsfilter` or `finalize` therefore disappears from the
+quantification membership set, so the upstream `orphan_output` check would
+misreport its retained quantification directory as an unexpected output
+requiring cleanup.
+
+MetaInformAnt owns the metadata scope passed to the pinned Amalgkit tool
+(`src/metainformant/rna/engine/finalization.py::sanity_commands`). During
+finalization it runs two scoped checks: `sanity --check quant` against the
+frozen eligible cohort task table (permanent cohort exclusions already
+removed), and `sanity --check merge,finalize` against the stage-specific
+filtered metadata. The per-scope reports are combined under `work/sanity/`
+with the metadata mapping recorded in `sanity_report.json`.
+
+A downstream-filtered cohort run is thus intentionally retained without
+suppressing warnings: quantification directories outside the eligible cohort
+are still reported by Amalgkit's `orphan_output` check, missing expected
+quantifications remain errors, and strict error-level behavior is unchanged.
+The upstream warning and its `review_or_cleanup` wording belong to Amalgkit;
+MetaInformAnt owns only the scoped metadata selection and the deterministic
+regression fixture (`tests/rna/test_rna_sanity_scope.py`).
+
 ## 8. Promotion checklist (descriptive → biological inference)
 
 A descriptive-stage artifact may be promoted to a biological-inference claim
