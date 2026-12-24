@@ -2453,7 +2453,6 @@ dependencies = [
     { name = "pandas" },
     { name = "psutil" },
     { name = "pyarrow" },
-    { name = "pytest-timeout" },
     { name = "pyyaml" },
     { name = "requests" },
     { name = "rich" },
@@ -2512,6 +2511,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-repeat" },
     { name = "pytest-rerunfailures" },
+    { name = "pytest-timeout" },
     { name = "pytest-xdist" },
     { name = "ruff" },
     { name = "scipy-stubs" },
@@ -2595,6 +2595,7 @@ visualization = [
 [package.dev-dependencies]
 dev = [
     { name = "pre-commit" },
+    { name = "pytest-timeout" },
     { name = "ruff" },
 ]
 test-all = [
@@ -2605,19 +2606,23 @@ test-all = [
     { name = "pytest-cov" },
     { name = "pytest-repeat" },
     { name = "pytest-rerunfailures" },
+    { name = "pytest-timeout" },
     { name = "pytest-xdist" },
 ]
 test-external = [
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "pytest-timeout" },
 ]
 test-fast = [
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "pytest-timeout" },
 ]
 test-network = [
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "pytest-timeout" },
     { name = "requests" },
 ]
 
@@ -2690,7 +2695,7 @@ requires-dist = [
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.1.0" },
     { name = "pytest-repeat", marker = "extra == 'dev'", specifier = ">=0.9.3" },
     { name = "pytest-rerunfailures", marker = "extra == 'dev'", specifier = ">=13.0" },
-    { name = "pytest-timeout", specifier = ">=2.4.0" },
+    { name = "pytest-timeout", marker = "extra == 'dev'", specifier = ">=2.4.0" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.5.0" },
     { name = "python-louvain", marker = "extra == 'all'", specifier = ">=0.16" },
     { name = "python-louvain", marker = "extra == 'networks'", specifier = ">=0.16" },
@@ -2748,6 +2753,7 @@ provides-extras = ["scientific", "rna", "ml", "networks", "tui", "singlecell", "
 [package.metadata.requires-dev]
 dev = [
     { name = "pre-commit", specifier = ">=4.3.0" },
+    { name = "pytest-timeout", specifier = ">=2.4.0" },
     { name = "ruff", specifier = "==0.17.5" },
 ]
 test-all = [
@@ -2758,19 +2764,23 @@ test-all = [
     { name = "pytest-cov", specifier = ">=4.0.0" },
     { name = "pytest-repeat", specifier = ">=0.9.1" },
     { name = "pytest-rerunfailures", specifier = ">=11.1.0" },
+    { name = "pytest-timeout", specifier = ">=2.4.0" },
     { name = "pytest-xdist", specifier = ">=3.0.0" },
 ]
 test-external = [
     { name = "pytest", specifier = ">=7.0.0" },
     { name = "pytest-cov", specifier = ">=4.0.0" },
+    { name = "pytest-timeout", specifier = ">=2.4.0" },
 ]
 test-fast = [
     { name = "pytest", specifier = ">=7.0.0" },
     { name = "pytest-cov", specifier = ">=4.0.0" },
+    { name = "pytest-timeout", specifier = ">=2.4.0" },
 ]
 test-network = [
     { name = "pytest", specifier = ">=7.0.0" },
     { name = "pytest-cov", specifier = ">=4.0.0" },
+    { name = "pytest-timeout", specifier = ">=2.4.0" },
     { name = "requests", specifier = ">=2.25.0" },
 ]
 

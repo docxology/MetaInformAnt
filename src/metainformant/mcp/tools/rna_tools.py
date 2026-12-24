@@ -42,11 +42,10 @@ def _handle_tau(expression_table: str, output_dir: str, lowest_fraction: float =
 
     Writes tau_per_gene.csv into the explicit output directory. Descriptive.
     """
-    from metainformant.rna.analysis.tissue_specificity import compute_tau, filter_low_expression
+    from metainformant.rna.analysis.tissue_specificity import compute_tau
 
     frame = read_table(expression_table)
-    filtered = filter_low_expression(frame, lowest_fraction=lowest_fraction)
-    tau = compute_tau(filtered)
+    tau = compute_tau(frame, lowest_fraction=lowest_fraction)
     out_dir = validate_output_dir(output_dir)
     out_path = out_dir / "tau_per_gene.csv"
     tau.rename("tau").to_csv(out_path, index_label="gene")

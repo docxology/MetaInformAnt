@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -162,9 +163,10 @@ class DependencyChecker:
     def _check_external_tool(self, tool_name: str, tool_info: Dict[str, any]) -> Dict[str, any]:
         """Check if an external tool is available."""
         check_command = tool_info.get("check_command", f"which {tool_name}")
+        command = shlex.split(check_command) if isinstance(check_command, str) else list(check_command)
 
         try:
-            result = subprocess.run(check_command, shell=True, capture_output=True, text=True, timeout=10)
+            result = subprocess.run(command, capture_output=True, text=True, timeout=10)
             available = result.returncode == 0
         except subprocess.TimeoutExpired, subprocess.SubprocessError:
             available = False

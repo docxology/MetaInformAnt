@@ -56,6 +56,15 @@ def test_initialize_handshake_negotiates_protocol_version() -> None:
     assert "resources" in response["result"]["capabilities"]
 
 
+def test_initialize_unknown_protocol_version_replies_with_supported_version() -> None:
+    """An unsupported requested version must not be echoed back (issue #233)."""
+
+    server = MCPServer(_make_registry())
+    response = server.handle_request(_request("initialize", params={"protocolVersion": "9999-01-01"}))
+    assert response is not None and "result" in response
+    assert response["result"]["protocolVersion"] == PROTOCOL_VERSION
+
+
 def test_tools_list_reports_complete_registry() -> None:
     server = MCPServer(_make_registry())
     response = server.handle_request(_request("tools/list"))
