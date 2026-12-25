@@ -89,6 +89,20 @@ def inbreeding_coefficient(effective_size: float, generations: int) -> float:
     return inbreeding_factor
 
 
+def _validate_mutation_selection(mutation_rate: float, selection_coefficient: float) -> None:
+    """Validate inputs shared by the mutation-selection balance models."""
+    if not math.isfinite(mutation_rate):
+        raise ValueError("Mutation rate must be a finite number")
+    if not math.isfinite(selection_coefficient):
+        raise ValueError("Selection coefficient must be positive and finite")
+    if mutation_rate < 0:
+        raise ValueError("Mutation rate cannot be negative")
+    if selection_coefficient <= 0:
+        raise ValueError("Selection coefficient must be positive")
+    if mutation_rate / selection_coefficient > 1.0:
+        raise ValueError("Mutation-selection equilibrium frequency cannot exceed 1 (mu/s must be <= 1)")
+
+
 def mutation_selection_balance_dominant(mutation_rate: float, selection_coefficient: float) -> float:
     """Calculate equilibrium frequency for dominant mutations under mutation-selection balance.
 
@@ -97,12 +111,16 @@ def mutation_selection_balance_dominant(mutation_rate: float, selection_coeffici
     where μ is the mutation rate and s is the selection coefficient.
 
     Args:
-        mutation_rate: Mutation rate (μ)
-        selection_coefficient: Selection coefficient (s)
+        mutation_rate: Mutation rate (μ), finite and non-negative
+        selection_coefficient: Selection coefficient (s), finite and positive
 
     Returns:
-        Equilibrium frequency (q)
+        Equilibrium frequency (q) in [0, 1]
+
+    Raises:
+        ValueError: If inputs are non-finite, μ < 0, s <= 0, or μ/s > 1.
     """
+    _validate_mutation_selection(mutation_rate, selection_coefficient)
     return mutation_rate / selection_coefficient
 
 
@@ -114,10 +132,14 @@ def mutation_selection_balance_recessive(mutation_rate: float, selection_coeffic
     where μ is the mutation rate and s is the selection coefficient.
 
     Args:
-        mutation_rate: Mutation rate (μ)
-        selection_coefficient: Selection coefficient (s)
+        mutation_rate: Mutation rate (μ), finite and non-negative
+        selection_coefficient: Selection coefficient (s), finite and positive
 
     Returns:
-        Equilibrium frequency (q)
+        Equilibrium frequency (q) in [0, 1]
+
+    Raises:
+        ValueError: If inputs are non-finite, μ < 0, s <= 0, or μ/s > 1.
     """
+    _validate_mutation_selection(mutation_rate, selection_coefficient)
     return math.sqrt(mutation_rate / selection_coefficient)

@@ -61,7 +61,11 @@ def is_pipeline_cmdline(cmdline: Sequence[str]) -> bool:
 
 
 def get_process_status() -> dict[str, Any]:
-    """Find the active Amalgkit process."""
+    """Find the active Amalgkit process.
+
+    Only the executable basename and argument count are returned; command lines
+    may contain tokens or credentials and must not leave the process boundary.
+    """
     current_pid = os.getpid()
     for proc in psutil.process_iter(["pid", "name", "cmdline"]):
         try:
@@ -69,7 +73,13 @@ def get_process_status() -> dict[str, Any]:
                 continue
             cmdline = proc.info["cmdline"] or []
             if is_pipeline_cmdline(cmdline):
-                return {"running": True, "pid": proc.info["pid"], "cmd": " ".join(cmdline)}
+                executable = Path(cmdline[0]).name if cmdline else (proc.info.get("name") or "unknown")
+                return {
+                    "running": True,
+                    "pid": proc.info["pid"],
+                    "executable": executable,
+                    "arg_count": len(cmdline),
+                }
         except psutil.NoSuchProcess, psutil.AccessDenied:
             continue
     return {"running": False, "pid": None}
@@ -171,7 +181,9 @@ def _readiness_snapshot(data_root: Path) -> dict[str, object]:
         required_steps = {"merge", "wsfilter", "finalize", "sanity"}
         receipt_count = 0
         for species_name in sorted(counts):
-            receipt_path = data_root / species_name / "work" / ".metainformant_downstream_provenance.json"
+            receipt_path = (data_root / species_name / "work" / ".metainformant_downstream_provenance.json").resolve()
+            if data_root not in receipt_path.parents:
+                continue
             try:
                 payload = json.loads(receipt_path.read_text(encoding="utf-8"))
             except OSError, json.JSONDecodeError:
@@ -199,17 +211,21 @@ def build_status(
     *,
     data_root: Path,
     log_file: Path | None = None,
-    inspect_processes: bool = True,
+    inspect_processes: bool = False,
 ) -> dict[str, object]:
     """Build a machine-readable operational snapshot for future MCP adapters.
 
     Process and log observations are retained as diagnostics only. Readiness
     is derived from the campaign database and provenance-qualified downstream
     receipts, and biological inference is always withheld by this helper.
+    The log path is confined to ``data_root`` (traversal and symlink escapes
+    are rejected), and process inspection is opt-in.
     """
 
     resolved_root = data_root.expanduser().resolve()
     resolved_log = (log_file or (resolved_root / "results" / "full_campaign.log")).expanduser().resolve()
+    if resolved_log != resolved_root and resolved_root not in resolved_log.parents:
+        raise ValueError("log_file must resolve within the campaign data_root")
     process = get_process_status() if inspect_processes else {"scanned": False, "running": None, "pid": None}
     readiness = _readiness_snapshot(resolved_root)
     from metainformant.rna.engine.campaign_lock import writer_status
@@ -237,12 +253,21 @@ def main() -> None:
     parser.add_argument("--data-root", type=Path, default=Path(os.environ.get("AMALGKIT_DATA_ROOT", "output/amalgkit")))
     parser.add_argument("--log-file", type=Path)
     parser.add_argument(
-        "--no-process-scan", action="store_true", help="Avoid process inspection; use locks and receipts only"
+        "--process-scan", action="store_true", help="Opt in to process-table inspection (sanitized output only)"
+    )
+    parser.add_argument(
+        "--no-process-scan",
+        action="store_true",
+        help="Accepted for compatibility; process inspection is off by default",
     )
     args = parser.parse_args()
     print(
         json.dumps(
-            build_status(data_root=args.data_root, log_file=args.log_file, inspect_processes=not args.no_process_scan),
+            build_status(
+                data_root=args.data_root,
+                log_file=args.log_file,
+                inspect_processes=args.process_scan and not args.no_process_scan,
+            ),
             indent=2,
         )
     )
