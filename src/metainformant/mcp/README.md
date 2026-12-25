@@ -1,7 +1,16 @@
 # MCP Package
 
 Model Context Protocol server for METAINFORMANT: a stdio JSON-RPC 2.0 server
-with a declarative, schema-validated tool registry. Standard library only.
+with a declarative, schema-validated tool registry.
+
+The registry and server core use the Python standard library only. The
+default registry also wires the bundled `amalgkit_monitor` adapter, which
+requires the project runtime dependencies (including `psutil`); install the
+package (`uv sync`) rather than expecting a dependency-free MCP surface.
+`AMALGKIT_CAMPAIGN_ROOT` (or `AMALGKIT_DATA_ROOT`, default `output/amalgkit`)
+defines the only campaign root the monitor may inspect; paths outside it and
+symlink escapes are rejected. Process inspection is opt-in and returns only a
+sanitized executable name and argument count.
 
 ## Public Surface
 

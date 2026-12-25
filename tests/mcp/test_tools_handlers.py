@@ -263,13 +263,14 @@ def test_rna_normalize_counts_rejects_geneless_length_file(tmp_path: Path) -> No
         rna_tools._handle_normalize_counts(str(counts), str(tmp_path), method="tpm", gene_lengths=str(lengths))
 
 
-def test_amalgkit_monitor_handler_reports_withheld_inference(tmp_path: Path) -> None:
+def test_amalgkit_monitor_handler_reports_withheld_inference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The registered adapter executes the real monitor and withholds inference."""
 
     from metainformant.mcp.tool_adapters import _run_amalgkit_monitor
 
     data_root = tmp_path / "campaign"
     (data_root / "results").mkdir(parents=True)
+    monkeypatch.setenv("AMALGKIT_CAMPAIGN_ROOT", str(data_root))
 
     result = _run_amalgkit_monitor({"data_root": str(data_root), "inspect_processes": False})
 
