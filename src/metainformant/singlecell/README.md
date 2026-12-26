@@ -1,5 +1,9 @@
 # Single-Cell Module
 
+## Scientific accuracy warning
+
+ArrayExpress (`E-`) atlas accessions raise `NotImplementedError` because no downloader exists. Slingshot-style trajectories and heuristic pseudotime models are simplified/explicitly scoped approximations, not validated biological inference. See [`docs/SCIENTIFIC_ACCURACY_LIMITS.md`](../../../docs/SCIENTIFIC_ACCURACY_LIMITS.md) (SAL-5, SAL-6).
+
 Single-cell RNA-seq analysis: preprocessing, dimensionality reduction, clustering, trajectory inference, and visualization for METAINFORMANT.
 
 ## Overview

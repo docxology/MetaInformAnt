@@ -8,6 +8,14 @@
 [![Modules](https://img.shields.io/badge/modules-29-green.svg)](src/metainformant/)
 [![Files](https://img.shields.io/badge/files-690%2B-brightgreen.svg)](src/metainformant/)
 
+> **Scientific scope notice:** several scientific modules carry documented
+> accuracy and validation limits (short LSK110 adapter motifs, BEDgraph
+> methylation levels, simplified trajectory/secondary-structure models,
+> research-only pharmacogenomic defaults). See the
+> [scientific accuracy limits matrix](docs/SCIENTIFIC_ACCURACY_LIMITS.md) and
+> [capability matrix](docs/CAPABILITY_MATRIX.md); blocked items are not
+> production-validated or clinical claims.
+
 ---
 
 ## Overview
@@ -18,6 +26,8 @@ METAINFORMANT provides broad bioinformatics analysis modules across genomics, tr
 
 | Metric | Value |
 |--------|-------|
+> **Coverage ratchet:** the blocking full-package floor is 75.90% (hosted receipt run 40594851520: 75.91%); see [docs/COVERAGE_RATCHET.md](docs/COVERAGE_RATCHET.md).
+
 | **Modules** | 29 specialized analysis modules |
 | **Python Files** | 690+ implementation files under `src/metainformant/` |
 | **Plot Types** | 70+ visualization methods |

@@ -1,0 +1,15 @@
+{
+  "schema_version": "metainformant-coverage-ratchet-v1",
+  "recorded_at": "2026-10-27",
+  "receipt": {
+    "host": "github-actions",
+    "workflow": "Test Suite",
+    "run_id": 40594851520,
+    "measured_percent": 75.91
+  },
+  "previous_floor_percent": 74.90,
+  "floor_percent": 75.90,
+  "next_floor_percent": 80.00,
+  "policy": "Raise COVERAGE_MINIMUM only in measured steps backed by a hosted full-suite receipt; never lower the blocking floor silently. Domain-level receipts are recorded in docs/COVERAGE_RATCHET.md.",
+  "module_waivers": []
+}

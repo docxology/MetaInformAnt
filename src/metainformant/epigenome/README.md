@@ -1,5 +1,9 @@
 # Epigenome Module
 
+## Scientific accuracy warning
+
+BEDgraph methylation levels are **not** measured read counts; do not use them for inferential DMR tests. Whole-genome scaling of per-CpG site lists and windowed methylation entropy is not yet validated. See [`docs/SCIENTIFIC_ACCURACY_LIMITS.md`](../../../docs/SCIENTIFIC_ACCURACY_LIMITS.md) (SAL-3, SAL-4).
+
 DNA methylation, ChIP-seq, ATAC-seq analysis and chromatin state discovery for METAINFORMANT.
 
 ## Overview

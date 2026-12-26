@@ -19,10 +19,9 @@ snapshots; then owner-reviewed scientific promotion. A green engineering gate
 never establishes cohort completion or biological inference. The live RNA
 campaign remains a moving operational snapshot.
 
-- [ ] Raise `COVERAGE_MINIMUM` (currently 74.90%, about one point under the
-  hosted full-suite measurement of 75.91% in Test Suite run 40594851520) in measured
-  increments as maintained-domain tests expand; each increase requires a hosted
-  full-suite receipt and a corresponding test/documentation change.
+- [x] Raised `COVERAGE_MINIMUM` from 74.90% to 75.90% with hosted receipt
+  Test Suite run 40594851520 (75.91%); next step to 80.00% requires a fresh
+  hosted receipt (`docs/COVERAGE_RATCHET.md`).
 
 ## Methods
 
@@ -39,18 +38,17 @@ still needs implementation, source evidence or an explicit API decision.
 
 - [ ] Trace the built-in CYP1A2 activity values to primary sources. Phenotype
   calls for unsupported genes now raise; unknown alleles are Indeterminate.
-- [ ] Replace the short LSK110 adapter motifs with verified full-length
-  sequences before advertising full adapter coverage.
+- [!] LSK110 adapter motifs stay blocked (short/unverified; excluded from
+  `ALL_KNOWN_ADAPTERS`); see `docs/SCIENTIFIC_ACCURACY_LIMITS.md` SAL-2.
 - [ ] Assess whole-genome scaling of per-CpG site lists and windowed
   methylation entropy. Peak association now uses an interval index.
-- [ ] Separate BEDgraph methylation levels from measured read counts before
-  using reconstructed counts for inferential DMR tests.
+- [!] BEDgraph methylation levels stay blocked for inferential DMR tests;
+  descriptive only (`docs/SCIENTIFIC_ACCURACY_LIMITS.md` SAL-4).
 - [ ] Implement an ArrayExpress atlas downloader; unsupported accessions now
   raise instead of returning an empty dataset.
-- [ ] Replace or explicitly scope the simplified Slingshot-style trajectories,
-  heuristic trajectory pseudotime, and sequence-based secondary-structure
-  predictions. Structure-based secondary-element assignment and structural
-  similarity now have explicit algorithms and parameters.
+- [!] Simplified Slingshot-style trajectories, heuristic pseudotime and
+  sequence-based secondary-structure predictions are explicitly scoped as
+  approximations (`docs/SCIENTIFIC_ACCURACY_LIMITS.md` SAL-6).
 - [ ] Review pharmacogenomic CNV and ambiguous-diplotype decision rules,
   default dose adjustments for unknown drugs, and built-in annotation-table
   provenance before clinical use.

@@ -1,5 +1,9 @@
 # Pharmacogenomics Module
 
+## Scientific accuracy warning
+
+Phenotype calls, CNV/ambiguous-diplotype rules and unknown-drug dose defaults are **research-only** and blocked for clinical use pending primary-source and guideline review. See [`docs/SCIENTIFIC_ACCURACY_LIMITS.md`](../../../docs/SCIENTIFIC_ACCURACY_LIMITS.md) (SAL-1, SAL-7).
+
 Clinical pharmacogenomic analysis: star allele calling, metabolizer phenotyping, CPIC guideline lookups, drug interaction prediction, and report generation.
 
 ## Overview

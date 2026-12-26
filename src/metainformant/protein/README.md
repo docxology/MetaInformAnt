@@ -1,5 +1,9 @@
 # Protein Module
 
+## Scientific accuracy warning
+
+Sequence-based secondary-structure predictions are heuristic/simplified and scope-limited; structure-based assignment requires explicit parameters. Do not present them as validated structural inference. See [`docs/SCIENTIFIC_ACCURACY_LIMITS.md`](../../../docs/SCIENTIFIC_ACCURACY_LIMITS.md) (SAL-6).
+
 Protein sequence analysis, 3D structure prediction, database integration, and functional annotation for METAINFORMANT.
 
 ## Overview

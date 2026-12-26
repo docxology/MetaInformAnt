@@ -160,7 +160,7 @@ The full-coverage invocation uses two xdist workers with `loadgroup` scheduling,
 which honors existing shared-service groups such as the Ollama tests. OpenMP,
 OpenBLAS, MKL and NumExpr each receive a one-thread budget per process. Worker
 restarts are disabled so a crashed worker cannot silently resume the run. The
-complete `tests/` selection, 60-second full-suite per-test timeout and 74.90%
+complete `tests/` selection, 60-second full-suite per-test timeout and 75.90%
 coverage floor are unchanged; worker coverage is combined by pytest-cov.
 
 A job cancelled at its time limit has no complete coverage result. The required
