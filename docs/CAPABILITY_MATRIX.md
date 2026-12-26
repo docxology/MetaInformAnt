@@ -43,7 +43,15 @@ and an evidence bundle.
 | Scaffolds and placeholders | Source TODOs, explicit `NotImplementedError`, and module validation reports | Scaffold | Must not be presented as production or inference-ready |
 | Removed 0.4.0 surfaces | `docs/MIGRATION_0.4.md` | Removed | Removed import paths raise `ImportError`; the migration guide lists their replacements |
 | Descriptive matrices and permutation scores | RNA analysis outputs and their provenance | Descriptive only | Must not be labeled conserved/divergent biological inference without the required evidence |
+| LSK110 ONT adapter motifs | `src/metainformant/longread/quality/filtering.py` | Blocked / unverified short motifs | Not advertised as full adapter coverage; see [SCIENTIFIC_ACCURACY_LIMITS.md](SCIENTIFIC_ACCURACY_LIMITS.md) |
+| BEDgraph methylation levels vs read counts | `src/metainformant/epigenome/analysis/tracks.py` | Blocked for inferential DMR | Descriptive levels only; never treated as measured read counts; see [SCIENTIFIC_ACCURACY_LIMITS.md](SCIENTIFIC_ACCURACY_LIMITS.md) |
+| Slingshot-style trajectories, heuristic pseudotime and sequence-based secondary structure | `src/metainformant/singlecell/analysis/trajectory.py`, `src/metainformant/protein/structure/secondary.py` | Blocked / explicitly scoped approximations | Do not present as validated biological inference; see [SCIENTIFIC_ACCURACY_LIMITS.md](SCIENTIFIC_ACCURACY_LIMITS.md) |
+| Pharmacogenomic CNV/ambiguous diplotype/dose defaults | `src/metainformant/pharmacogenomics/` | Blocked for clinical use | Research-only defaults pending primary-source review; see [SCIENTIFIC_ACCURACY_LIMITS.md](SCIENTIFIC_ACCURACY_LIMITS.md) |
 | Biological inference and release claims | Current manifests, receipts, finalized matrices, and evidence bundle | Gated | Withheld while the producer is active or the cohort is partial |
+
+## Scientific accuracy limits
+
+The [scientific accuracy limits matrix](SCIENTIFIC_ACCURACY_LIMITS.md) pins the remaining documented scientific gaps and module-card warnings. Blocked rows above are not released as validated claims.
 
 ## Promotion rules
 

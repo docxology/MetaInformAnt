@@ -1,5 +1,9 @@
 # Long-Read Sequencing Module
 
+## Scientific accuracy warning
+
+LSK110 adapter motifs are short/unverified and excluded from advertised full ONT adapter coverage until verified full-length sequences are supplied. See [`docs/SCIENTIFIC_ACCURACY_LIMITS.md`](../../../docs/SCIENTIFIC_ACCURACY_LIMITS.md) (SAL-2).
+
 PacBio and Oxford Nanopore long-read analysis: signal I/O, quality assessment, assembly, methylation calling, haplotype phasing, and structural variant detection.
 
 ## Overview

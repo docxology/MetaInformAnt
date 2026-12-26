@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Raised the blocking full-package coverage floor from 74.90% to 75.90% with the hosted receipt from Test Suite run 40594851520 (75.91%) and recorded the incremental ratchet plan in `docs/COVERAGE_RATCHET.md`.
+- Published `docs/SCIENTIFIC_ACCURACY_LIMITS.md` with a per-gap release-readiness matrix and scientific-accuracy warnings in module cards, README and `docs/CAPABILITY_MATRIX.md`.
+
 ### Added
 - `metainformant.rna.engine.quant_snapshot` (`scripts/rna/export_quant_snapshot.py`):
   exports verified frozen-cohort quantifications (abundance, HDF5, run info,

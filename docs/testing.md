@@ -21,9 +21,11 @@ returns a non-zero status.
 
 ### Coverage ratchet
 
+See [`COVERAGE_RATCHET.md`](COVERAGE_RATCHET.md) for the current hosted receipt and announced ratchet steps; the blocking floor is now **75.90%** (hosted receipt run 40594851520 measured 75.91%).
+
 The full `coverage` mode measures the complete maintained package, including
 optional domain facades that are not all exercised by a single CI environment.
-Its blocking baseline is currently `74.90%`, about one point under the hosted
+Its blocking baseline is currently `75.90%`, about one point under the hosted
 full-suite observation of `75.91%` (Test Suite run 40594851520, 2026-10-27) so
 that runner variance cannot fail an unchanged tree. This is a real gate, not an
 ignored check. Raise it through `COVERAGE_MINIMUM` only after adding tests and
