@@ -1,15 +1,16 @@
 paper:
-  title: "MetaInformAnt Core Table and Metadata Methods"
-  subtitle: "An offline software verification study"
-  version: "0.4.0"
+  title: MetaInformAnt Core Table and Metadata Methods
+  subtitle: An offline software verification study
+  version: 0.4.0
 authors:
-  - name: Daniel Ari Friedman
-    orcid: 0000-0001-6232-9096
+- name: Daniel Ari Friedman
+  orcid: 0000-0001-6232-9096
 publication:
   release_status: unreleased
   repository_url: https://github.com/docxology/MetaInformAnt
   transmission_bookends:
     enabled: false
+  github_repository: docxology/MetaInformAnt
 metadata:
   license: Apache-2.0
   language: en
@@ -22,10 +23,21 @@ render:
     epub: false
 front_matter:
   files:
-    - 00_abstract.md
-    - 01_introduction.md
-    - 02_architecture.md
-    - 03_methods.md
-    - 04_results.md
-    - 05_discussion.md
-    - 06_availability.md
+  - 00_abstract.md
+  - 01_introduction.md
+  - 02_architecture.md
+  - 03_methods.md
+  - 04_results.md
+  - 05_discussion.md
+  - 06_availability.md
+files:
+- 00_abstract.md
+- 01_introduction.md
+- 02_architecture.md
+- 03_methods.md
+- 04_results.md
+- 05_discussion.md
+- 06_availability.md
+- MANUSCRIPT_STATUS.md
+- PAI.md
+- SPEC.md
