@@ -80,3 +80,5 @@ When adding documentation:
 - [QUICKSTART.md](../QUICKSTART.md) - Quick start guide
 - [CLAUDE.md](../CLAUDE.md) - AI assistant guide
 - [SPEC.md](../SPEC.md) - Technical specification
+
+- [API reference](api/README.md)
