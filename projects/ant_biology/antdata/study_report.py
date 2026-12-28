@@ -1,5 +1,6 @@
 """Offline summary of coverage, comparisons and their supporting records."""
 
+import json
 from html import escape
 
 
@@ -33,13 +34,55 @@ th,td{padding:.52em .75em;border-bottom:1px solid #d3dbd4;vertical-align:top;fon
 th{color:white;background:#225448}td:first-child{font-weight:550}tbody tr:nth-child(odd){background:#fff}
 </style><main><strong>FORMICIDAE &nbsp; / &nbsp; PRIVATE STUDY</strong><h1>Comparative evidence</h1>""",
         f"""<p>{summary["registered_species"]} species on the working checklist · {summary["species_with_observations"]} with structured observations · {summary["observations"]} observation rows · {summary["unresolved"]} unresolved</p>
-    <nav><a href="#coverage">Coverage</a><a href="#pairs">Comparisons</a><a href="#features">Features</a><a href="#methods">Methods</a></nav>
+    <nav><a href="#coverage">Coverage</a>{'<a href="#models">Models</a>' if summary["experiments"] else ""}<a href="#pairs">Comparisons</a><a href="#features">Features</a><a href="#methods">Methods</a></nav>
     <h2 id="coverage">What is available?</h2>
     <p>{summary["domains_with_rows"]} domains have matched records. {summary["domains_with_species_features"]} have usable species summaries. Accessions include publication and catalog links. They establish no measured value. A gap indicates missing evidence in this snapshot.</p>""",
     ]
     rows = db.execute("""SELECT module,matched_species,numeric_rows,category_rows,accession_rows,unresolved_rows
       FROM module_inventory WHERE role='domain' ORDER BY matched_species DESC,module""")
     parts.append(table(["Domain", "Species", "Numeric", "Category", "Accessions", "Unresolved"], rows))
+    experiments = db.execute(
+        "SELECT e.*,f.trait,f.unit FROM experiments e JOIN features f ON e.target_id=f.feature_id ORDER BY e.rowid"
+    ).fetchall()
+    if experiments:
+        parts.append("""<h2 id="models">Prediction across genera</h2>
+        <p>Each validation fold holds out whole genera. Compare each fixed ridge model with the mean target of its training fold. Errors are reported on the indicated target scale.
+        Lower mean absolute error (MAE) is better. Genus MAE weights each genus equally. Positive skill means lower squared error than the baseline. Genera improved counts genera with lower MAE than the baseline.
+        Shared studies and ancestry beyond genus can still influence the results.</p>""")
+        for run in experiments:
+            key = run["experiment"]
+            parts.append(f"""<details open><summary>{escape(key)} · <span>{run["included"]} species · {run["genera"]} genera</span></summary>
+            <p>Target {escape(run["trait"])} ({escape(run["unit"])}), {run["scale"]} scale. {run["target_species"] - run["included"]} target species excluded by filters or missing predictors.
+            {run["folds"]} folds · {run["status"].replace("_", " ")}.</p>""")
+            spec = json.loads(run["definition"])
+
+            def describe(key):
+                item = spec["predictors"][key]
+                trait = escape(item["series"] + " / " + item["trait"])
+                return f"log10({trait})" if key in spec.get("log10", []) else trait
+
+            for label, cols in spec["models"].items():
+                parts.append(f"<div><b>{escape(label)}</b> · {', '.join(map(describe, cols))}</div>")
+            if "where" in spec:
+                field = spec["where"]
+                parts.append(f"<p>Filter · {escape(field['feature']['trait'])} = {escape(field['equals'])}</p>")
+            if run["status"] == "evaluated":
+                parts.append(
+                    table(
+                        ["Model", "MAE", "RMSE", "Genus MAE", "Skill", "Genera improved"],
+                        db.execute(
+                            """SELECT s.model,s.mae,s.rmse,s.genus_mae,s.skill,
+                CASE WHEN s.model!='baseline' THEN sum(g.gain>0) END FROM scores s JOIN genus_errors g USING(experiment,model)
+                WHERE s.experiment=? GROUP BY s.model ORDER BY s.model='baseline' DESC,s.model""",
+                            (key,),
+                        ),
+                    )
+                )
+            parts.append("</details>")
+        if summary["tree_models"]:
+            parts.append(
+                "<p>See tree_fits.csv for the separate full-cohort phylogenetic fits. Those coefficients are descriptive.</p>"
+            )
     parts.append("""<h2 id="pairs">Comparisons</h2><p>Each species contributes once per comparison. Expand a pair to see its supporting values.
     Spearman ρ describes rank association. The omission range shows the effect of dropping one species at a time for up to 100 species.
     Small samples, shared ancestry, study selection and differences in measurement limit generalization. These summaries cannot establish causes.</p>""")

@@ -11,6 +11,7 @@ from metainformant.core import io
 from metainformant.ecology import species_richness
 from metainformant.networks.analysis.graph_core import create_network
 
+from . import evaluation
 from .domains import DOMAINS, SERVICES
 from .learning import SCHEMA, compare, summarize
 from .store import fingerprint
@@ -78,8 +79,12 @@ def inventory(db, used):
         )
 
 
-def build(db, destination, pairs=None):
+def build(db, destination, pairs=None, models=None):
     """Copy the registry first so analytical results cannot race a refresh."""
+    if models is None:
+        models = []
+    if not isinstance(models, list):
+        raise ValueError("Expected a list of model experiments")
     if destination.exists():
         raise FileExistsError("Choose a new analysis directory")
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='module_inventory'").fetchone():
@@ -92,11 +97,13 @@ def build(db, destination, pairs=None):
             out.row_factory = sqlite3.Row
             db.backup(out)
             out.execute("PRAGMA foreign_keys=ON")
-            out.executescript(SCHEMA + CATALOG)
+            out.executescript(SCHEMA + CATALOG + evaluation.SCHEMA)
             used = {"core"}
             with out:
                 summarize(out, used)
                 compare(out, [] if pairs is None else pairs, used)
+                for spec in models:
+                    evaluation.evaluate(out, spec, used)
                 edges = [
                     ("species:" + r["species_id"], "domain:" + r["domain"])
                     for r in out.execute("SELECT * FROM domain_coverage")
@@ -118,7 +125,7 @@ def build(db, destination, pairs=None):
                 or out.execute("PRAGMA foreign_key_check").fetchone()
             ):
                 raise ValueError("Invalid database")
-            for table in TABLES:
+            for table in TABLES + evaluation.TABLES:
                 cur = out.execute(f"SELECT * FROM {table}")
                 with (stage / (table + ".csv")).open("w", encoding="utf-8", newline="") as handle:
                     writer = csv.writer(handle)
@@ -137,16 +144,22 @@ def build(db, destination, pairs=None):
                 "observations": out.execute("SELECT count(*) FROM observations").fetchone()[0],
                 "unresolved": out.execute("SELECT count(*) FROM observations WHERE species_id IS NULL").fetchone()[0],
                 "features": out.execute("SELECT count(*) FROM features").fetchone()[0],
+                "experiments": len(models),
+                "evaluated_experiments": out.execute(
+                    "SELECT count(*) FROM experiments WHERE status='evaluated'"
+                ).fetchone()[0],
+                "tree_models": out.execute("SELECT count(*) FROM tree_fits").fetchone()[0],
                 "comparisons": out.execute("SELECT count(*) FROM comparisons").fetchone()[0],
             }
             (stage / "index.html").write_text(report(out, summary), encoding="utf-8")
         io.dump_json([] if pairs is None else pairs, stage / "plan.json", indent=2)
+        io.dump_json(models, stage / "models.json", indent=2)
         files = {f.name: fingerprint(f) for f in sorted(stage.iterdir())}
         io.dump_json(
             {
                 "summary": summary,
                 "files": files,
-                "scope": "Private descriptive snapshot. Includes historical releases. Review rights before sharing.",
+                "scope": "Private comparative snapshot. Includes historical releases. Review rights before sharing.",
             },
             stage / "manifest.json",
             indent=2,

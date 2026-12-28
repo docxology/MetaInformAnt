@@ -19,6 +19,8 @@ Open `output/index.html` to read the atlas offline. Search by name or finding an
 
 - [Comparative studies](systems.md) covers all public packages, study inputs, within-domain summaries and cross-domain comparisons.
 
+- [Prediction and phylogeny](evaluation.md) explains model plans, blocked validation, prediction errors and phylogenetic sensitivity.
+
 - The [species registry](registry.md) links private provider releases to the reading atlas. Its imports are separate from the manuscript inputs.
 
 - [Evidence rules](../data/README.md) define the seven input fields, source expectations and taxonomic ranks.

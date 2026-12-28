@@ -68,6 +68,7 @@ def parser():
     cmd.add_argument("--format", choices=["csv", "parquet"], default="parquet")
     cmd = commands.add_parser("systems", help="Create a private cross-domain evidence snapshot")
     cmd.add_argument("directory", type=Path)
+    cmd.add_argument("--models", type=Path, help="JSON array of genus-held-out evaluations")
     cmd.add_argument("--pairs", type=Path, help="JSON array of feature pairs to compare")
     cmd = commands.add_parser("benchmark-systems", help="Run a synthetic four-domain analysis in temporary storage")
     cmd.add_argument("--species", type=int, default=15000)
@@ -119,7 +120,12 @@ def run(args):
         if cmd == "systems":
             from .systems import build
 
-            return build(db, args.directory, json.loads(args.pairs.read_text(encoding="utf-8")) if args.pairs else None)
+            return build(
+                db,
+                args.directory,
+                json.loads(args.pairs.read_text(encoding="utf-8")) if args.pairs else None,
+                json.loads(args.models.read_text(encoding="utf-8")) if args.models else None,
+            )
         if cmd == "export":
             return export(db, args.directory, args.format)
         if cmd == "summary":

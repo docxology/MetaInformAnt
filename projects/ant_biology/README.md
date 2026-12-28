@@ -2,7 +2,7 @@
 
 Build a private [species registry](docs/registry.md) from AntWiki, AntWeb, AntMaps and approved GlobalAnts exports. Join observations and reading records by species ID. Export SQLite views to Parquet or CSV for analysis. Bulk provider data are outside this repository.
 
-Compare species across studies with the [systems orchestrator](docs/systems.md). It audits module coverage, keeps study accessions separate from measurements and reports how individual species affect comparisons.
+Compare species across studies with the [systems orchestrator](docs/systems.md). It audits module coverage, keeps study accessions separate from measurements and reports how individual species affect comparisons. [Evaluate predictions across genera](docs/evaluation.md) and inspect each held-out species, model baseline and optional tree fit.
 
 ## Offline reading atlas
 

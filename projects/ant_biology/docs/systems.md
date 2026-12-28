@@ -60,7 +60,7 @@ The [contract](../antdata/domains.py) enumerates all public MetaInformAnt packag
 | `spatial` | Coordinates or region, uncertainty, date and polygon source. |
 | `structural_variants` | Study, population, coordinate build and reported variant summaries. |
 
-The remaining packages provide infrastructure or analysis. The systems run uses `core` for output, `ecology` for represented species, `networks` for the species–domain graph, `multiomics` for numeric block summaries, `quality` for interquartile flags, `information` for category entropy, `math` for correlations of ranks and `phenotype` for grouped summaries when applicable. The recorded `applied` flag covers this run only. The reading atlas uses `ontology` and `visualization` separately. `menu` and `mcp` are interfaces. `ml` and `simulation` require separate model designs and evaluation. Clinical `pharmacogenomics` has no defined ant equivalent in this project.
+The remaining packages provide infrastructure or analysis. The systems run uses `core` for output, `ecology` for represented species, `networks` for the species–domain graph, `multiomics` for numeric block summaries, `quality` for interquartile flags, `information` for category entropy, `math` for correlations of ranks and `phenotype` for grouped summaries when applicable. The recorded `applied` flag covers this run only. The reading atlas uses `ontology` and `visualization` separately. `menu` and `mcp` are interfaces. Optional [model plans](evaluation.md) use `ml` for ridge regression and `ecology` for phylogenetic signal. The study does not simulate populations with `simulation`. Clinical `pharmacogenomics` has no defined ant equivalent in this project.
 
 ## Compare selected features
 
@@ -88,9 +88,11 @@ Open `index.html` locally. Expand a pair to inspect its species and source links
 2. Numeric summaries include range, mean and median. With four or more values, the standard 1.5 IQR rule flags possible outliers for review. All values remain present. Category frequencies and Shannon entropy describe this sample.
 3. Comparisons use the intersection of species UUIDs without imputation. Fewer than five shared species produce an insufficient-overlap flag. This is a display rule, not a statistical power calculation.
 4. Numeric pairs use Spearman correlation with average ranks for ties. Constant inputs have no coefficient. For 5–100 species the report recomputes ranks after each single omission and stores all defined results. The omission range measures sensitivity, not confidence. A categorical and a numeric feature yield group sizes, medians and ranges. Small groups are visible. Two categorical features require a different analysis.
-5. The same sample can occur under different accessions. Taxonomic relatedness, ascertainment, batch effects, unbalanced sampling and duplicated study material can produce apparent associations. Check these before hypothesis testing. For a future predictive study, separate related species and shared studies across training and evaluation, compare against simple baselines and retain an independent validation cohort. No learned model or causal effect is claimed here.
+5. The same sample can occur under different accessions. Taxonomic relatedness, ascertainment, batch effects, unbalanced sampling and duplicated study material can produce apparent associations. Check these before hypothesis testing. Use [genus-held-out evaluation](evaluation.md) to compare predictions against a training mean. An independent study cohort is still needed for external validation. These comparisons cannot establish causality.
 
 ### Snapshot tables
+
+When supplied, `--models` adds the [prediction audit](evaluation.md#inspect-a-run) to this same snapshot. The plan may be used independently of `--pairs`.
 
 `systems.sqlite` contains a complete SQLite backup, including inactive releases, and these derived tables or views. The project opens it in query-only mode. Refresh the live registry and create a fresh directory for each run. The export is private and unredacted. Treat CSV fields as untrusted text in spreadsheet software.
 

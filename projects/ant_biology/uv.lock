@@ -12,6 +12,7 @@ name = "ant-biology"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "biopython" },
     { name = "defusedxml" },
     { name = "matplotlib" },
     { name = "metainformant" },
@@ -20,6 +21,7 @@ dependencies = [
     { name = "pyarrow" },
     { name = "pyyaml" },
     { name = "requests" },
+    { name = "scikit-learn" },
     { name = "statsmodels" },
 ]
 
@@ -30,6 +32,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "biopython", specifier = ">=1.84" },
     { name = "defusedxml", specifier = ">=0.7" },
     { name = "matplotlib", specifier = ">=3.8" },
     { name = "metainformant", git = "https://github.com/docxology/MetaInformAnt.git?rev=9ecc082159c6c3004b42450879bbd1cd06a75899" },
@@ -38,6 +41,7 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=14" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "requests", specifier = ">=2.31" },
+    { name = "scikit-learn", specifier = ">=1.5" },
     { name = "statsmodels", specifier = ">=0.14" },
 ]
 
