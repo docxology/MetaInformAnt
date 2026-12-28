@@ -233,7 +233,18 @@ def main() -> int:
         "with --cohort and off without; 0 turns it off)",
     )
     add_producer_cohort_arguments(parser)
+    parser.add_argument(
+        "--allow-verified-technology-reuse",
+        action="store_true",
+        help="Allow flagged technology only for verified preserved cohort outputs",
+    )
     args = parser.parse_args()
+
+    if args.allow_verified_technology_reuse:
+        if args.requantification_policy != "preserve":
+            parser.error("Verified technology reuse requires preserve policy")
+        if not args.cohort:
+            parser.error("Verified technology reuse requires a frozen cohort")
 
     config_dir = args.config_dir.expanduser().resolve()
     if args.data_root:
@@ -384,6 +395,7 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace, config_dir: 
             db_path=data_root / "pipeline_progress.db",
             cohort=cohort,
             allow_metadata_refresh=args.refresh_metadata,
+            allow_verified_technology_reuse=args.allow_verified_technology_reuse,
         )
         summary = orchestrator.run_all(
             config_names,

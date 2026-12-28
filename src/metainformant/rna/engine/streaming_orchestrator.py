@@ -3149,6 +3149,7 @@ class StreamingPipelineOrchestrator:
         *,
         cohort: FrozenCohort | None = None,
         allow_metadata_refresh: bool = True,
+        allow_verified_technology_reuse: bool = False,
     ):
         """Create the orchestrator.
 
@@ -3162,6 +3163,7 @@ class StreamingPipelineOrchestrator:
         self.cohort = cohort
         self._producer_stop: Optional[ProducerStop] = None
         self.allow_metadata_refresh = allow_metadata_refresh
+        self.allow_verified_technology_reuse = allow_verified_technology_reuse
         self._cohort_digests = IndexDigestCache()
 
         # Validate every managed write root before logs or SQLite are opened.
@@ -5538,6 +5540,41 @@ class StreamingPipelineOrchestrator:
             self._reuse_contexts = contexts
         contexts[species_name] = context
 
+        technology_reuse = set()
+
+        if getattr(self, "allow_verified_technology_reuse", False):
+            from metainformant.rna.engine.acquisition_audit import audit_verified_reuse
+
+            policy = getattr(self, "requantification_policy", "preserve")
+            if policy != "preserve":
+                raise CohortError("Verified technology reuse requires preserve policy")
+
+            audit = audit_verified_reuse(
+                cohort,
+                self.config_dir,
+                _data_root(),
+                [species_name],
+                requantification_policy=policy,
+            )
+
+            if not audit["ok"]:
+                raise CohortError(
+                    f"{species_name}: acquisition technology audit failed: "
+                    f"{audit['counts']}"
+                )
+
+            technology_reuse = {
+                row["accession"]
+                for row in audit["verified_technology_reuse"]
+                if row["accepted_for_reuse"]
+            }
+
+            logger.info(
+                "%s: verified technology reuse: %s",
+                species_name,
+                sorted(technology_reuse),
+            )
+
         tasks = cohort.tasks_for(species_name)
         self.db.init_species(species_name, [task.accession for task in tasks])
         self.db.ensure_exclusions(
@@ -5577,6 +5614,15 @@ class StreamingPipelineOrchestrator:
             deep=verify_content,
             workers=max(1, getattr(profile, "validation_slots", 1)),
         )
+
+        if technology_reuse:
+            quantified = set(self.db.get_samples(species_name, "quantified"))
+            unresolved = technology_reuse - quantified
+            if unresolved:
+                raise CohortError(
+                    f"{species_name}: verified technology reuse was not reconciled: "
+                    f"{sorted(unresolved)}"
+                )
 
         metadata_path = work_dir / "metadata" / cohort_task_table_name(cohort.cohort_id)
         positions = write_cohort_task_table(cohort, species_name, metadata_path, excluded=dropped)

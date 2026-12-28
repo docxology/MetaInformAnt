@@ -346,3 +346,27 @@ estimated total compressed sizes, not remaining network bytes; the order does
 not alter validation, concurrency or deadlines.
 
 [Recovery observations and preservation](../../../../docs/rna/recovery.md) separates native liveness, raw DB custody, fixture deadlines and launch authority.
+
+## Acquisition-scoped technology audit
+
+The default frozen-cohort technology audit remains strict.
+
+For frozen-cohort campaigns using the preserve requantification
+policy, operators may opt into verified technology reuse with
+`--allow-verified-technology-reuse`.
+
+Previously quantified tasks with technology findings may remain
+inactive for acquisition only when their existing quantifications
+satisfy the reuse contract.
+
+Verification uses the frozen configuration, reference context,
+and quantification content rather than relying solely on database
+state.
+
+The original technology findings remain available for review.
+Acceptance of existing quantifications does not establish support
+for new acquisition from those sequencing platforms.
+
+Missing, corrupted or otherwise non-reusable outputs remain
+subject to the strict technology audit. Unsupported pending
+tasks are not silently skipped or permanently excluded.

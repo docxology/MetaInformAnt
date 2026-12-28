@@ -65,3 +65,15 @@ bash projects/hymenoptera_amalgkit/scripts/verify_setup.sh \
 Use `--dry-run` and inspect the species inventory before starting downloads.
 For the full scientific analysis, continue with the executable workflow and
 evidence commands in `projects/hymenoptera_amalgkit`.
+
+## Verified technology reuse
+
+Frozen-cohort campaigns using `--requantification-policy preserve`
+may additionally specify `--allow-verified-technology-reuse`.
+
+This permits verified existing quantifications to remain inactive
+for acquisition despite their original technology findings.
+
+The option does not authorize acquisition of unsupported
+sequencing technologies, override integrity checks, or change
+frozen cohort membership.

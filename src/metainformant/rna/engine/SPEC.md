@@ -134,3 +134,31 @@ deadline reset, global completion barrier or promise of higher wire throughput.
 an optional `sizes` map (passed as `plan_acquisition_order(...,
 size_overrides=...)`) may fill only a zero weight, with a positive integer
 below 2**63, and refuses anything else. The task records are never rewritten.
+
+## Verified-output technology reuse contract
+
+The acquisition-scoped audit is implemented in `acquisition_audit.py`
+and is opt-in.
+
+The reuse contract requires:
+
+- A verified installed frozen cohort.
+- Matching configuration and reference identity.
+- The preserve requantification policy.
+- Content verification of existing quantification outputs.
+- A reusable quantification classification.
+- Successful reconciliation into the quantified producer state.
+
+The producer must refuse acquisition if a technology-flagged
+output cannot be verified or reconciled as quantified.
+
+A stale progress database entry is insufficient to establish
+reuse.
+
+The audit does not modify frozen cohort membership, technology
+metadata or permanent exclusions.
+
+Version-drift-compatible reuse remains subject to the existing
+quantification compatibility contract. Reuse does not independently
+establish the scientific suitability of the original sequencing
+technology.
