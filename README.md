@@ -20,6 +20,8 @@
 
 ## Overview
 
+Start with the [minimal project](projects/template_minimal/), explore the [ant literature atlas](projects/ant_biology/), or compare the [project layouts](projects/README.md).
+
 METAINFORMANT provides broad bioinformatics analysis modules across genomics, transcriptomics, proteomics, epigenomics, and systems biology. Built with Python 3.14+ and [`uv`](https://astral.sh/uv) for fast dependency management.
 
 ### At a Glance

@@ -1,0 +1,27 @@
+name: Public project examples
+
+on:
+  push:
+    branches: [main]
+    paths: ["projects/**", "src/metainformant/**", "uv.lock", ".github/workflows/projects.yml"]
+  pull_request:
+    paths: ["projects/**", "src/metainformant/**", "uv.lock", ".github/workflows/projects.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv sync --frozen --group test-fast
+      - name: Check the examples against this checkout
+        run: |
+          uv run --no-sync python -m pytest -q projects/template_minimal/tests projects/ant_biology/tests
+          uv run --no-sync python projects/ant_biology/main.py

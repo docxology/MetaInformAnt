@@ -141,6 +141,10 @@ projects/*
 !projects/AGENTS.md
 !projects/README.md
 !projects/template_bioinformatics_project/
+!projects/template_minimal/
+!projects/ant_biology/
+!projects/template_minimal/uv.lock
+!projects/ant_biology/uv.lock
 
 # graft's local graph cache is regenerated with graft build.
 /graft/
