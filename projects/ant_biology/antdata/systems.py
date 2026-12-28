@@ -1,0 +1,155 @@
+"""Build a frozen local analysis database and interoperable audit tables."""
+
+import csv
+import sqlite3
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+import metainformant as mi
+from metainformant.core import io
+from metainformant.ecology import species_richness
+from metainformant.networks.analysis.graph_core import create_network
+
+from .domains import DOMAINS, SERVICES
+from .learning import SCHEMA, compare, summarize
+from .store import fingerprint
+from .study_report import report
+
+TABLES = (
+    "module_inventory",
+    "domain_coverage",
+    "domain_overlap",
+    "features",
+    "categories",
+    "values_by_species",
+    "comparisons",
+    "omissions",
+    "species_profile",
+    "strata",
+    "paired_values",
+    "observations",
+)
+CATALOG = """
+CREATE TABLE domain_coverage AS
+ SELECT domain,species_id,count(*) AS records,
+   sum(kind='numeric') AS numeric_rows,sum(kind='category') AS categories,sum(kind='accession') AS accessions
+ FROM observations WHERE species_id IS NOT NULL GROUP BY domain,species_id;
+CREATE UNIQUE INDEX by_species_domain ON domain_coverage(species_id,domain);
+CREATE TABLE species_profile AS
+ SELECT c.*, coalesce(d.domains,0) AS domains,coalesce(d.observation_rows,0) AS observation_rows,
+   coalesce(d.numeric_rows,0) AS numeric_rows,coalesce(d.category_rows,0) AS category_rows,
+   coalesce(d.accession_rows,0) AS accession_rows
+ FROM coverage c LEFT JOIN (
+ SELECT species_id,count(*) AS domains,sum(records) AS observation_rows,sum(numeric_rows) AS numeric_rows,
+ sum(categories) AS category_rows,sum(accessions) AS accession_rows FROM domain_coverage GROUP BY species_id
+ ) d USING(species_id);
+CREATE UNIQUE INDEX profile_species ON species_profile(species_id);
+CREATE TABLE domain_overlap AS
+ SELECT a.domain AS domain_a,b.domain AS domain_b,count(*) AS shared_species,
+ sum(a.numeric_rows>0 AND b.numeric_rows>0) AS both_numeric
+ FROM domain_coverage a JOIN domain_coverage b USING(species_id)
+ WHERE a.domain<b.domain GROUP BY a.domain,b.domain;
+CREATE TABLE module_inventory(
+ module TEXT PRIMARY KEY,role TEXT,requirement TEXT,applied INTEGER,observation_rows INTEGER,
+ unresolved_rows INTEGER,matched_species INTEGER,numeric_rows INTEGER,category_rows INTEGER,accession_rows INTEGER
+);
+"""
+
+
+def inventory(db, used):
+    public = {name for name in mi.__all__ if not name.startswith("_")}
+    difference = public.symmetric_difference(DOMAINS | SERVICES)
+    if difference:
+        raise ValueError(f"Update the module contract for {sorted(difference)}")
+    stats = {
+        r["domain"]: r
+        for r in db.execute("""SELECT domain,count(*) AS n,count(*)-count(species_id) AS missing,
+        count(distinct species_id) AS n_species,sum(kind='numeric') AS numeric,sum(kind='category') AS categorical,
+        sum(kind='accession') AS accession FROM observations GROUP BY domain""")
+    }
+    for key, description in sorted((DOMAINS | SERVICES).items()):
+        row = stats.get(key)
+        counts = tuple(row)[1:] if row else (0,) * 6
+        role = "domain" if key in DOMAINS else ("out_of_scope" if key == "pharmacogenomics" else "service")
+        db.execute(
+            "INSERT INTO module_inventory VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (key, role, description, int(key in used), *counts),
+        )
+
+
+def build(db, destination, pairs=None):
+    """Copy the registry first so analytical results cannot race a refresh."""
+    if destination.exists():
+        raise FileExistsError("Choose a new analysis directory")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='module_inventory'").fetchone():
+        raise ValueError("Build from the live registry, not an analytical snapshot")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as folder:
+        stage = Path(folder) / "result"
+        stage.mkdir()
+        with closing(sqlite3.connect(stage / "systems.sqlite")) as out:
+            out.row_factory = sqlite3.Row
+            db.backup(out)
+            out.execute("PRAGMA foreign_keys=ON")
+            out.executescript(SCHEMA + CATALOG)
+            used = {"core"}
+            with out:
+                summarize(out, used)
+                compare(out, [] if pairs is None else pairs, used)
+                edges = [
+                    ("species:" + r["species_id"], "domain:" + r["domain"])
+                    for r in out.execute("SELECT * FROM domain_coverage")
+                ]
+                species = 0
+                if edges:
+                    graph = create_network(edges)
+                    if graph.num_edges() != len(edges):
+                        raise ValueError("Coverage network lost an edge")
+                    species = int(
+                        species_richness(
+                            [r[0] for r in out.execute("SELECT count(*) FROM domain_coverage GROUP BY species_id")]
+                        )
+                    )
+                    used.update(["networks", "ecology"])
+                inventory(out, used)
+            if (
+                out.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
+                or out.execute("PRAGMA foreign_key_check").fetchone()
+            ):
+                raise ValueError("Invalid database")
+            for table in TABLES:
+                cur = out.execute(f"SELECT * FROM {table}")
+                with (stage / (table + ".csv")).open("w", encoding="utf-8", newline="") as handle:
+                    writer = csv.writer(handle)
+                    writer.writerow([d[0] for d in cur.description])
+                    writer.writerows(cur)
+            summary = {
+                "species_with_observations": species,
+                "species_domain_links": len(edges),
+                "methods": sorted(used),
+                "metainformant": mi.__version__,
+                "registered_species": out.execute("SELECT count(*) FROM accepted").fetchone()[0],
+                "domains_with_rows": out.execute("SELECT count(distinct domain) FROM domain_coverage").fetchone()[0],
+                "domains_with_species_features": out.execute(
+                    "SELECT count(distinct domain) FROM features WHERE usable_species>0"
+                ).fetchone()[0],
+                "observations": out.execute("SELECT count(*) FROM observations").fetchone()[0],
+                "unresolved": out.execute("SELECT count(*) FROM observations WHERE species_id IS NULL").fetchone()[0],
+                "features": out.execute("SELECT count(*) FROM features").fetchone()[0],
+                "comparisons": out.execute("SELECT count(*) FROM comparisons").fetchone()[0],
+            }
+            (stage / "index.html").write_text(report(out, summary), encoding="utf-8")
+        io.dump_json([] if pairs is None else pairs, stage / "plan.json", indent=2)
+        files = {f.name: fingerprint(f) for f in sorted(stage.iterdir())}
+        io.dump_json(
+            {
+                "summary": summary,
+                "files": files,
+                "scope": "Private descriptive snapshot. Includes historical releases. Review rights before sharing.",
+            },
+            stage / "manifest.json",
+            indent=2,
+        )
+        stage.rename(destination)
+    return summary

@@ -1,0 +1,109 @@
+"""Offline summary of coverage, comparisons and their supporting records."""
+
+from html import escape
+
+
+def format_cell(value):
+    if value is None:
+        return "—"
+    if isinstance(value, float):
+        return f"{value:.4g}"
+    return escape(str(value))
+
+
+def table(labels, rows):
+    head = "".join(f'<th scope="col">{escape(s)}</th>' for s in labels)
+    body = "".join("<tr>" + "".join(f"<td>{format_cell(v)}</td>" for v in row) + "</tr>" for row in rows)
+    return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def report(db, summary):
+    parts = [
+        """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ant biology | Comparative evidence</title>
+<style>
+body{max-width:1100px;margin:auto;padding:3vw;background:#f8f7ef;color:#193e35;font:16px/1.5 system-ui}
+h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.1;margin:.6em 0}
+h1{font-size:clamp(2.5rem,6vw,4.7rem);letter-spacing:-.04em}h2{font-size:2rem;margin-top:1.4em}
+strong,a{color:#99421f}nav{display:flex;flex-wrap:wrap;gap:1.3em;border-block:1px solid #97ada5;padding:1em 0}
+p{max-width:80ch}details{border-top:1px solid #acbdb6;padding:1rem 0}
+summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}summary span{color:#904420}
+.scroll{overflow:auto}table{border-collapse:collapse;text-align:left;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:.52em .75em;border-bottom:1px solid #d3dbd4;vertical-align:top;font-size:.9rem}
+th{color:white;background:#225448}td:first-child{font-weight:550}tbody tr:nth-child(odd){background:#fff}
+</style><main><strong>FORMICIDAE &nbsp; / &nbsp; PRIVATE STUDY</strong><h1>Comparative evidence</h1>""",
+        f"""<p>{summary["registered_species"]} species on the working checklist · {summary["species_with_observations"]} with structured observations · {summary["observations"]} observation rows · {summary["unresolved"]} unresolved</p>
+    <nav><a href="#coverage">Coverage</a><a href="#pairs">Comparisons</a><a href="#features">Features</a><a href="#methods">Methods</a></nav>
+    <h2 id="coverage">What is available?</h2>
+    <p>{summary["domains_with_rows"]} domains have matched records. {summary["domains_with_species_features"]} have usable species summaries. Accessions include publication and catalog links. They establish no measured value. A gap indicates missing evidence in this snapshot.</p>""",
+    ]
+    rows = db.execute("""SELECT module,matched_species,numeric_rows,category_rows,accession_rows,unresolved_rows
+      FROM module_inventory WHERE role='domain' ORDER BY matched_species DESC,module""")
+    parts.append(table(["Domain", "Species", "Numeric", "Category", "Accessions", "Unresolved"], rows))
+    parts.append("""<h2 id="pairs">Comparisons</h2><p>Each species contributes once per comparison. Expand a pair to see its supporting values.
+    Spearman ρ describes rank association. The omission range shows the effect of dropping one species at a time for up to 100 species.
+    Small samples, shared ancestry, study selection and differences in measurement limit generalization. These summaries cannot establish causes.</p>""")
+    features = {r["feature_id"]: r for r in db.execute("SELECT * FROM features")}
+    for row in db.execute("SELECT * FROM comparisons ORDER BY scope,left_id,right_id"):
+        ids = (row["left_id"], row["right_id"])
+        a, b = [features[i] for i in ids]
+        left, right = [escape(f"{f['trait']} ({f['unit']}, {f['series']})") for f in (a, b)]
+        label = escape(row["status"].replace("_", " "))
+        if row["spearman"] is not None:
+            label = "ρ " + format_cell(row["spearman"])
+        parts.append(f"""<details><summary>{left} × {right} · <span>{label} · n = {row["shared_species"]}</span></summary>
+           <p>{escape(row["scope"]).capitalize()} domains · <a href="{escape(a["reference"])}">Left source</a> · <a href="{escape(b["reference"])}">Right source</a></p>""")
+        if row["omissions_defined"]:
+            parts.append(
+                f"<p>Omission range {format_cell(row['omit_min'])} to {format_cell(row['omit_max'])} ({row['omissions_defined']} defined)</p>"
+            )
+        if row["status"] == "stratified":
+            parts.append(
+                table(
+                    ["Category", "Species", "Median", "Min", "Max"],
+                    db.execute(
+                        "SELECT category,n_species,median,minimum,maximum FROM strata WHERE left_id=? AND right_id=? ORDER BY category",
+                        ids,
+                    ),
+                )
+            )
+        if row["shared_species"] > 100:
+            parts.append("<p>First 100 shared species shown. See paired_values.csv for all values.</p>")
+        parts.append(
+            table(
+                ["Species", "Left", "Right", "ρ if omitted"],
+                db.execute(
+                    """SELECT p.name,p.left_value,p.right_value,o.spearman
+        FROM paired_values p LEFT JOIN omissions o USING(left_id,right_id,species_id)
+        WHERE p.left_id=? AND p.right_id=? ORDER BY p.name LIMIT 100""",
+                    ids,
+                ),
+            )
+        )
+        parts.append("</details>")
+    if not summary["comparisons"]:
+        parts.append("<p>No feature pairs selected.</p>")
+    parts.append(
+        """<h2 id="features">Species summaries</h2><p>Missing and ambiguous species are excluded. IQR flags do not remove outliers. See the features table for units, context and citations.</p>"""
+    )
+    parts.append(
+        table(
+            ["Series", "Trait", "Unit", "Used", "Ambiguous", "Median", "Min", "Max", "Entropy (bits)"],
+            db.execute(
+                """SELECT series,trait,unit,usable_species,ambiguous_species,median,minimum,maximum,entropy_bits FROM features ORDER BY feature_id"""
+            ),
+        )
+    )
+    parts.append(
+        '<h2 id="methods">Module audit</h2><p>Applied indicates a method ran in this report. The input column describes the intended evidence for each domain or the role of a service.</p>'
+    )
+    parts.append(
+        table(
+            ["Module", "Role", "Applied", "Input or function"],
+            db.execute(
+                "SELECT module,role,CASE applied WHEN 1 THEN 'Yes' ELSE '—' END,requirement FROM module_inventory ORDER BY module"
+            ),
+        )
+    )
+    parts.append("</main></html>")
+    return "\n".join(parts)

@@ -4,6 +4,8 @@ import math
 import re
 from dataclasses import dataclass
 
+from .domains import HEADERS, validate_observation
+
 GBIF_DATASET = "13b70480-bd69-11dd-b15f-b8a03c50a862"
 
 
@@ -15,6 +17,8 @@ class Source:
 
 
 SOURCES = {
+    "checklist": Source("taxonomy", "Curated project checklist", "Review the checklist sources before use"),
+    "observations": Source("observations", "Per-row HTTPS references", "Review each contributing study"),
     "antwiki": Source("taxonomy", "https://antwiki.org/wiki/Downloadable_Data", "Check AntWiki release terms"),
     "antweb": Source(
         "specimen", "https://doi.org/10.15468/wqmjjt", "AntWeb via GBIF CC BY 4.0, check direct export terms"
@@ -67,6 +71,8 @@ def binomial(value: str) -> str | None:
 
 class Adapter:
     def __init__(self, source, headers, mapping):
+        if source == "observations" and (mapping or not set(HEADERS).issubset(headers)):
+            raise ValueError("Use the canonical observation headers without field mappings")
         self.source = source
         self.kind = SOURCES[source].kind
         index = {normalized(h): h for h in headers}
@@ -87,6 +93,8 @@ class Adapter:
             if key not in FIELDS or column not in headers:
                 raise ValueError(f"Invalid field mapping {key}={column}")
             self.cols[key] = column
+        if source == "observations":
+            self.cols.update(name="taxon", id="id", trait="trait", value="value", unit="unit")
         if not (self.cols["name"] or self.cols["epithet"]):
             raise ValueError("Missing taxon name. Map name to a binomial column.")
         required = {
@@ -104,6 +112,8 @@ class Adapter:
         def get(key):
             return (row.get(self.cols[key]) or "").strip()
 
+        if self.source == "observations":
+            validate_observation(row)
         genus, epithet = get("genus"), get("epithet")
         raw = get("name") or epithet
         name = raw

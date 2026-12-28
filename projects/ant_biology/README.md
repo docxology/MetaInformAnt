@@ -2,6 +2,8 @@
 
 Build a private [species registry](docs/registry.md) from AntWiki, AntWeb, AntMaps and approved GlobalAnts exports. Join observations and reading records by species ID. Export SQLite views to Parquet or CSV for analysis. Bulk provider data are outside this repository.
 
+Compare species across studies with the [systems orchestrator](docs/systems.md). It audits module coverage, keeps study accessions separate from measurements and reports how individual species affect comparisons.
+
 ## Offline reading atlas
 
 Explore Formicidae through published studies. Search by taxon or finding and filter by theme and topic. Each record links to its source. The first edition contains 24 sources, 18 named species and 17 topics. It is a selective bibliography with original summaries, with gaps in geography, taxa and historical coverage. It does not measure the prevalence of a behavior or provide a census.

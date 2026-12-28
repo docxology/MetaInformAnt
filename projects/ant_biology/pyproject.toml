@@ -2,7 +2,7 @@
 name = "ant-biology"
 version = "0.1.0"
 requires-python = ">=3.14"
-dependencies = ["metainformant==0.4.0", "numpy>=1.24", "matplotlib>=3.8", "pyyaml>=6.0", "requests>=2.31", "defusedxml>=0.7", "pyarrow>=14"]
+dependencies = ["metainformant==0.4.0", "numpy>=1.24", "matplotlib>=3.8", "pyyaml>=6.0", "requests>=2.31", "defusedxml>=0.7", "pyarrow>=14", "pandas>=2", "statsmodels>=0.14"]
 
 [tool.uv.sources]
 metainformant = { git = "https://github.com/docxology/MetaInformAnt.git", rev = "9ecc082159c6c3004b42450879bbd1cd06a75899" }

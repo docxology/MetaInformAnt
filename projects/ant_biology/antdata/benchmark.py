@@ -53,3 +53,54 @@ def benchmark(species=15000, observations=150000):
             result["database_bytes"] = database.stat().st_size
             result["integrity"] = db.execute("PRAGMA integrity_check").fetchone()[0]
             return result
+
+
+def systems_benchmark(species=15000):
+    """Measure observation import and complete report generation in a disposable registry."""
+    from .domains import HEADERS
+    from .systems import build
+
+    if not 5 <= species <= 26**4:
+        raise ValueError("Expected 5 to 456976 species")
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        with closing(connect(d / "bench.sqlite")) as db:
+            path = d / "test.tsv"
+            with path.open("w", encoding="utf-8", newline="") as f:
+                w = csv.writer(f, delimiter="\t")
+                w.writerow(["taxon", "id"])
+                w.writerows((label(i), i) for i in range(species))
+            ingest(db, "checklist", path, "bench", rights="synthetic")
+            domains = ["ecology", "phenotype", "dna", "life_events"]
+            with path.open("w", encoding="utf-8", newline="") as f:
+                w = csv.writer(f, delimiter="\t")
+                w.writerow(HEADERS)
+                for i in range(species):
+                    for k, domain in enumerate(domains):
+                        w.writerow(
+                            [
+                                f"{i}-{k}",
+                                label(i),
+                                domain,
+                                "example",
+                                (i * (k + 1)) % 177,
+                                "1",
+                                "numeric",
+                                "species",
+                                label(i),
+                                "synthetic",
+                                "https://example.org/bench",
+                            ]
+                        )
+            start = time.monotonic()
+            ingest(db, "observations", path, "bench", rights="synthetic")
+            loaded = time.monotonic()
+            pairs = [[dict(series="default", domain=v, trait="example") for v in domains[:2]]]
+            result = build(db, d / "result", pairs)
+            assert result["species_with_observations"] == species and result["species_domain_links"] == 4 * species
+            result.update(
+                synthetic=True,
+                ingestion_seconds=round(loaded - start, 2),
+                analysis_seconds=round(time.monotonic() - loaded, 2),
+            )
+            return result

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .store import fingerprint
 
-TABLES = ("accepted", "coverage", "names", "aliases", "releases", "records", "review", "duplicate_ids")
+TABLES = ("accepted", "coverage", "names", "aliases", "releases", "records", "observations", "review", "duplicate_ids")
 INTEGERS = {
     "release_id",
     "row_no",

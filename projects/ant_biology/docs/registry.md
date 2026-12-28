@@ -101,13 +101,15 @@ For a reviewed rename, carry the original UUID into the new full checklist using
 
 ## Analyze and exchange
 
+The [comparative study guide](systems.md) covers curated checklists and the additional observations table, including study links, biological measurements and within-domain and cross-domain analyses.
+
 ```sh
 uv run --locked python -m antdata export output/private/snapshot-1
 uv run --locked python -m antdata export output/private/snapshot-csv --format csv
 uv run --locked python -m antdata benchmark --species 15000 --observations 1000000
 ```
 
-Exports require a fresh destination. Parquet uses Zstandard compression and bounded batches. CSV is UTF-8 and preserves provider strings. Treat text as untrusted when importing it into spreadsheets. Verify files against `manifest.json`. Keep the SQLite database for history and use the eight exported tables for analysis.
+Exports require a fresh destination. Parquet uses Zstandard compression and bounded batches. CSV is UTF-8 and preserves provider strings. Treat text as untrusted when importing it into spreadsheets. Verify files against `manifest.json`. Keep the SQLite database for history and use the nine exported tables for analysis.
 
 - `accepted`, `names` and `aliases` describe current species, active match keys and recorded synonym decisions.
 - `releases` lists the import recipe, citation, terms, digest, time and active flag. Join to `records.release_id` using `releases.id`.

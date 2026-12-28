@@ -6,7 +6,7 @@ import zipfile
 from contextlib import closing
 from pathlib import Path
 
-from .benchmark import benchmark
+from .benchmark import benchmark, systems_benchmark
 from .export import export
 from .fetch import URLS, fetch
 from .files import table
@@ -66,6 +66,11 @@ def parser():
     cmd = commands.add_parser("export", help="Write a new local-only directory")
     cmd.add_argument("directory", type=Path)
     cmd.add_argument("--format", choices=["csv", "parquet"], default="parquet")
+    cmd = commands.add_parser("systems", help="Create a private cross-domain evidence snapshot")
+    cmd.add_argument("directory", type=Path)
+    cmd.add_argument("--pairs", type=Path, help="JSON array of feature pairs to compare")
+    cmd = commands.add_parser("benchmark-systems", help="Run a synthetic four-domain analysis in temporary storage")
+    cmd.add_argument("--species", type=int, default=15000)
     cmd = commands.add_parser("benchmark")
     cmd.add_argument("--species", type=int, default=15000)
     cmd.add_argument("--observations", type=int, default=150000)
@@ -74,6 +79,8 @@ def parser():
 
 def run(args):
     cmd = args.command
+    if cmd == "benchmark-systems":
+        return systems_benchmark(args.species)
     if cmd == "benchmark":
         return benchmark(args.species, args.observations)
     if cmd == "fetch":
@@ -109,6 +116,10 @@ def run(args):
         if cmd == "alias":
             alias(db, args.name, args.species_id, args.reference)
             return lookup(db, args.name)
+        if cmd == "systems":
+            from .systems import build
+
+            return build(db, args.directory, json.loads(args.pairs.read_text(encoding="utf-8")) if args.pairs else None)
         if cmd == "export":
             return export(db, args.directory, args.format)
         if cmd == "summary":

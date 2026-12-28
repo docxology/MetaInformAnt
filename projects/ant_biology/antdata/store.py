@@ -7,6 +7,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from .domains import BACKBONES
 from .files import table
 from .sources import SOURCES, Adapter, binomial
 
@@ -71,7 +72,14 @@ CREATE VIEW IF NOT EXISTS coverage AS
     coalesce(georeferenced_rows,0) AS georeferenced_rows, coalesce(range_rows,0) AS range_rows,
     coalesce(trait_rows,0) AS trait_rows, coalesce(assemblage_rows,0) AS assemblage_rows,
     coalesce(literature_rows,0) AS literature_rows FROM accepted a LEFT JOIN totals USING(species_id);
-PRAGMA user_version=2;
+CREATE VIEW IF NOT EXISTS observations AS
+  SELECT species_id,release_id,row_no,series,version,native_id,raw_name,match_method,
+    json_extract(payload,'$.domain') AS domain,trait,value,unit,
+    json_extract(payload,'$.kind') AS kind,json_extract(payload,'$.grain') AS grain,
+    json_extract(payload,'$.entity') AS entity,json_extract(payload,'$.context') AS context,
+    json_extract(payload,'$.reference') AS reference
+  FROM records WHERE source='observations';
+PRAGMA user_version=3;
 """
 
 
@@ -80,11 +88,13 @@ def connect(path: Path):
     db = sqlite3.connect(path, timeout=30)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
-    if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1, 2):
+    if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1, 2, 3):
         db.close()
         raise ValueError("Unsupported database version")
-    if db.execute("PRAGMA user_version").fetchone()[0] < 2:
+    if db.execute("PRAGMA user_version").fetchone()[0] < 3:
         db.executescript(SCHEMA)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='module_inventory'").fetchone():
+        db.execute("PRAGMA query_only=ON")
     return db
 
 
@@ -164,9 +174,9 @@ def ingest(
 ):
     """Keep all rows and releases. Only a completed load can replace a series."""
     info = SOURCES[source]
-    if not version.strip() or not series.strip() or (source == "antwiki" and series != "default"):
-        raise ValueError("Supply a version and series. AntWiki uses one complete default backbone.")
-    if source in {"globalants", "assemblages"} and not (rights and rights.strip()):
+    if not version.strip() or not series.strip() or (source in BACKBONES and series != "default"):
+        raise ValueError("Supply a version and series. Taxonomy uses one complete default backbone.")
+    if source in {"globalants", "assemblages", "observations", "checklist"} and not (rights and rights.strip()):
         raise ValueError("Record your approved use and restrictions with --rights")
     mapping = mapping or {}
     if wide and (source != "globalants" or set(mapping).intersection({"trait", "value", "unit"})):
@@ -185,6 +195,13 @@ def ingest(
         sort_keys=True,
     )
     with transaction(db):
+        if (
+            source in BACKBONES
+            and db.execute(
+                "SELECT 1 FROM releases WHERE active AND source IN ('antwiki','checklist') AND source<>?", (source,)
+            ).fetchone()
+        ):
+            raise ValueError("Use one taxonomy source per database")
         old = db.execute(
             "SELECT * FROM releases WHERE source=? AND series=? AND version=?", (source, series, version)
         ).fetchone()
@@ -224,18 +241,25 @@ def ingest(
                     count += 1
                     try:
                         fields = adapter.project(row)
-                        if source == "antwiki":
+                        if source in BACKBONES:
                             designate(db, rid, fields[2], row.get(adapter.cols["sid"]))
                     except (ValueError, sqlite3.IntegrityError) as error:
                         raise ValueError(f"{source} record {count}: {error}") from error
                     yield (rid, count, *fields, payload)
 
             db.executemany("INSERT INTO facts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", items())
+        if (
+            source == "observations"
+            and db.execute(
+                "SELECT 1 FROM facts WHERE release_id=? GROUP BY native_id HAVING count(*)>1 LIMIT 1", (rid,)
+            ).fetchone()
+        ):
+            raise ValueError("Duplicate observation ID within release")
         if count == 0 or fingerprint(path) != before:
             raise ValueError("Empty or changed input")
-        if source == "antwiki" and not db.execute("SELECT 1 FROM designations WHERE release_id=?", (rid,)).fetchone():
+        if source in BACKBONES and not db.execute("SELECT 1 FROM designations WHERE release_id=?", (rid,)).fetchone():
             raise ValueError("No eligible binomials in taxonomy")
-        if source == "antwiki":
+        if source in BACKBONES:
             db.execute("DELETE FROM names")
             db.execute("INSERT INTO names SELECT name,species_id,'exact' FROM designations WHERE release_id=?", (rid,))
             db.execute(
