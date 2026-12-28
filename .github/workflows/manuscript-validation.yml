@@ -11,13 +11,36 @@ permissions:
 
 jobs:
   manuscript:
-    name: Validate manuscript sources
+    name: Documentation contracts (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.14", "3.15"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Validate docs/manuscript sources
-        run: python scripts/check_manuscript.py
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Install locked fast test environment
+        run: uv sync --frozen --group test-fast
+      - name: Validate manuscript and API sources
+        run: |
+          uv run --no-sync python scripts/check_manuscript.py
+          uv run --no-sync python docs/api/generate.py --check --html output/api/signatures.html
+          uv run --no-sync python scripts/package/generate_core_api_reference.py --check
+          uv run --no-sync python scripts/core_docs_cross_check.py --strict
+          git diff --exit-code -- docs/core/CROSS_CHECK_REPORT.md
+      - name: Install local preview tools
+        if: matrix.python == '3.14'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pandoc texlive-xetex texlive-fonts-recommended lmodern
+          pandoc --version
+          xelatex --version
+      - name: Exercise exports, receipts and API index
+        run: |
+          uv run --no-sync python -m pytest -q tests/scripts/test_manuscript.py \
+            tests/scripts/test_generate_core_api_reference.py \
+            tests/infrastructure/test_cli.py::test_version_matches_project_metadata
