@@ -16,7 +16,6 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
 WORKSPACE = Path(__file__).resolve().parents[1]
@@ -153,7 +152,6 @@ def _write_report(
 
     source_counts = Counter(symbol.module for symbol in symbols)
     api_counts = Counter(entry.module for entry in entries)
-    generated = datetime.now(UTC).isoformat(timespec="seconds")
     status = "PASS" if not issues else "REVIEW REQUIRED"
 
     lines = [
@@ -164,7 +162,6 @@ def _write_report(
         "`scripts/package/generate_core_api_reference.py`; topic guides remain",
         "the place for behavioral guidance, examples, and caveats.",
         "",
-        f"- Generated (UTC): `{generated}`",
         f"- Status: **{status}**",
         f"- Public source symbols: **{len(symbols)}**",
         f"- API-reference rows: **{len(entries)}**",

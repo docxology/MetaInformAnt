@@ -7,8 +7,8 @@ import json
 import shutil
 from pathlib import Path
 
-import matplotlib
-from matplotlib import pyplot as plt
+import yaml
+
 from metainformant.core import io
 
 PROFILE = Path(__file__).resolve().parent
@@ -31,13 +31,18 @@ def main() -> None:
     if any(count < 0 for count in counts):
         raise ValueError("Expected nonnegative counts")
 
+    config = yaml.safe_load((PROFILE / "config.yaml").read_text(encoding="utf-8"))
+    sections = config["front_matter"]["files"]
+    if sections != config["files"] or sections != sorted(item.name for item in PROFILE.glob("[0-9][0-9]_*.md")):
+        parser.error("section lists must match the ordered numbered Markdown files")
+
     source = destination / "docs/manuscript"
     data = destination / "output/data"
     figures = destination / "output/figures"
     for directory in (source, data, figures):
         directory.mkdir(parents=True)
     (source / "figures").mkdir()
-    for name in ("01_scope.md", "02_table_check.md", "config.yaml", "references.bib"):
+    for name in (*sections, "config.yaml", "references.bib"):
         shutil.copy2(PROFILE / name, source / name)
 
     roundtrip = data / "synthetic_counts.tsv"
@@ -50,7 +55,11 @@ def main() -> None:
         encoding="utf-8",
     )
 
+    import matplotlib
+
     matplotlib.use("Agg")
+    from matplotlib import pyplot as plt
+
     fig, ax = plt.subplots(figsize=(6, 3.5), layout="constrained")
     bars = ax.bar(groups, counts, color="#27627a")
     ax.bar_label(bars, padding=3)

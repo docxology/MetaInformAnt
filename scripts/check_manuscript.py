@@ -186,7 +186,11 @@ def main(argv: list[str] | None = None) -> int:
     paper = paper if isinstance(paper, dict) else {}
     title = paper.get("title")
     version = paper.get("version")
-    check("manuscript.metadata", isinstance(title, str) and bool(title.strip()) and isinstance(version, str) and bool(version.strip()), f"title={title!r} version={version!r}")
+    check(
+        "manuscript.metadata",
+        isinstance(title, str) and bool(title.strip()) and isinstance(version, str) and bool(version.strip()),
+        f"title={title!r} version={version!r}",
+    )
 
     files = config.get("files")
     names: list[str] = []
@@ -200,6 +204,22 @@ def main(argv: list[str] | None = None) -> int:
             names = list(files)
             check("manuscript.files", True, f"{len(names)} section(s)")
 
+    numbered = sorted(path.name for path in base.glob("[0-9][0-9]_*.md"))
+    check(
+        "manuscript.order",
+        bool(numbered) and names == numbered,
+        "files must list every numbered section once, in order",
+    )
+    # The dependency-free parser only knows the top-level files list.
+    if "front_matter" in config:
+        front = config["front_matter"]
+        check(
+            "manuscript.front_matter",
+            isinstance(front, dict) and front.get("files") == names,
+            "front_matter.files must match files",
+        )
+    citations: set[str] = set()
+    figures: set[str] = set()
     base_resolved = base.resolve()
     missing: list[str] = []
     placeholders: list[str] = []
@@ -218,7 +238,13 @@ def main(argv: list[str] | None = None) -> int:
         text = candidate.read_text(encoding="utf-8", errors="replace")
         if PLACEHOLDER.search(text):
             placeholders.append(name)
+        citations.update(re.findall(r"(?<![\w.])@([\w:-]+)", text))
+        figures.update(re.findall(r"!\[[^\]]*\]\(figures/([^\s)]+)", text))
         hashes[name] = sha256(candidate)
+    invalid_figures = sorted(
+        name for name in figures if Path(name).name != name or not (base / "figures" / name).is_file()
+    )
+    check("manuscript.figures", not invalid_figures, ", ".join(invalid_figures) or f"{len(figures)} figures")
     check("manuscript.files.inside", not escaping, ", ".join(escaping) or "all sections stay inside docs/manuscript/")
     check("manuscript.files.exist", not missing, ", ".join(missing) or "all listed sections exist and are non-empty")
     check("manuscript.placeholders", not placeholders, ", ".join(placeholders) or "no unresolved placeholders")
@@ -228,11 +254,22 @@ def main(argv: list[str] | None = None) -> int:
         check("manuscript.references", False, str(bib_path))
     else:
         bib_text = bib_path.read_text(encoding="utf-8", errors="replace")
-        entries = len(re.findall(r"^@\w+\s*\{", bib_text, re.M))
-        check("manuscript.references", entries > 0, f"{entries} bibliography entr{'y' if entries == 1 else 'ies'}; sha256={sha256(bib_path)}")
+        keys = re.findall(r"^@\w+\s*\{\s*([^,\s]+)", bib_text, re.M)
+        entries = len(keys)
+        unknown = sorted(citations.difference(keys))
+        check(
+            "manuscript.citations",
+            not unknown and len(set(keys)) == entries,
+            f"unresolved={unknown}, duplicate keys={entries - len(set(keys))}",
+        )
+        check(
+            "manuscript.references",
+            entries > 0,
+            f"{entries} bibliography entr{'y' if entries == 1 else 'ies'}; sha256={sha256(bib_path)}",
+        )
 
     if hashes:
-        print(f"[PASS] manuscript.hashes: {len(hashes)} section digest(s) verified")
+        print(f"[PASS] manuscript.hashes: {len(hashes)} section digest(s) computed")
         for name, digest in sorted(hashes.items()):
             print(f"  {name}: {digest}")
 
@@ -241,19 +278,34 @@ def main(argv: list[str] | None = None) -> int:
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             stale: list[str] = []
-            for name, expected in (manifest.get("sources") or {}).items():
-                candidate = base / name
-                if not candidate.is_file() or sha256(candidate) != expected:
-                    stale.append(f"source:{name}")
-            if manifest.get("bibliography") and bib_path.is_file() and sha256(bib_path) != manifest["bibliography"]:
+            if manifest.get("sources") != hashes:
+                stale.append("sources")
+            if not bib_path.is_file() or sha256(bib_path) != manifest.get("bibliography"):
                 stale.append("bibliography")
-            if manifest.get("config") and sha256(config_path) != manifest["config"]:
+            if sha256(config_path) != manifest.get("config"):
                 stale.append("config")
-            out_dir = manifest_path.parent
-            for name, expected in (manifest.get("outputs") or {}).items():
-                candidate = out_dir / name
-                if not candidate.is_file() or sha256(candidate) != expected:
-                    stale.append(f"output:{name}")
+            outputs = manifest.get("outputs")
+            if not isinstance(outputs, dict) or not outputs:
+                stale.append("outputs")
+            else:
+                if manifest.get("renderer") and set(outputs) != {"preview.pdf", "preview.html"}:
+                    stale.append("preview formats")
+                for name, expected in outputs.items():
+                    candidate = (manifest_path.parent / name).resolve()
+                    if (
+                        not candidate.is_relative_to(manifest_path.parent.resolve())
+                        or not candidate.is_file()
+                        or sha256(candidate) != expected
+                    ):
+                        stale.append(f"output:{name}")
+            if "figures" in manifest or manifest.get("renderer"):
+                recorded = manifest.get("figures", {})
+                if not figures.issubset(recorded):
+                    stale.append("missing figure digests")
+                for name, expected in recorded.items():
+                    candidate = base / "figures" / name
+                    if Path(name).name != name or not candidate.is_file() or sha256(candidate) != expected:
+                        stale.append(f"figure:{name}")
             check("manuscript.render.manifest", not stale, ", ".join(stale) or "manifest hashes match")
         except Exception as error:
             check("manuscript.render.manifest", False, f"invalid manifest: {error}")

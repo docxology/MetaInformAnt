@@ -6,7 +6,7 @@ The [reader configuration](config.yaml) orders the [scope](01_scope.md) and [tab
 
 ## Reproduce the check and render
 
-Use Python 3.14 with `matplotlib==3.11.2`, `psutil==7.2.2`, `PyYAML==6.0.3`, and `pytest==9.1.1` available in the active environment. From the MetaInformAnt checkout, set `READER_ROOT` to a new absolute path ending in `MetaInformAnt`:
+Use Python 3.14 with `matplotlib==3.11.2`, `psutil==7.2.2`, `PyYAML==6.0.3`, and `pytest==9.2.0` available in the active environment. From the MetaInformAnt checkout, set `READER_ROOT` to a new absolute path ending in `MetaInformAnt`:
 
 ```bash
 export PYTHONPATH="$PWD/src"
@@ -31,3 +31,5 @@ uv run --no-sync python scripts/pipeline/stage_04_validate.py --project working/
 ```
 
 The combined PDF, HTML, and validation report appear in the exported project’s `output/pdf/`, `output/web/`, and `output/reports/`. This check covers the synthetic reader and the three named I/O tests.
+
+The [local preview instructions](../README.md#local-preview-and-integrity-checks) build a standalone PDF and HTML copy from this reader export and verify its hashes.

@@ -16,6 +16,12 @@ from . import __version__
 
 def main() -> int:
     """Main CLI entry point."""
+    version = f"METAINFORMANT {__version__}"
+    # Avoid constructing every subcommand for a standalone version probe.
+    if sys.argv[1:] == ["--version"]:
+        print(version)
+        return 0
+
     parser = argparse.ArgumentParser(
         prog="metainformant",
         description="METAINFORMANT: Comprehensive Bioinformatics Toolkit for Multi-Omic Analysis",
@@ -33,7 +39,7 @@ For detailed usage of specific modules, import them directly in Python:
     parser.add_argument(
         "--version",
         action="version",
-        version=f"METAINFORMANT {__version__}",
+        version=version,
         help="Show version information and exit",
     )
 

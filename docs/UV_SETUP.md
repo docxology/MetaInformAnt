@@ -526,3 +526,14 @@ METAINFORMANT's UV setup is **fully automatic** on all filesystems:
 
 *Last Updated: January 2026*  
 *Tested on: ext4, NTFS, exFAT, FAT32 filesystems*
+
+## Python 3.15 migration check
+
+The default interpreter is Python 3.14. The fast test group also runs in CI on 3.15. To check 3.15 separately without replacing the default environment, use a fresh project environment from the repository root.
+
+```bash
+UV_PROJECT_ENVIRONMENT=output/venv-315 uv sync --python 3.15 --frozen --group test-fast
+UV_PROJECT_ENVIRONMENT=output/venv-315 uv run --python 3.15 --no-sync python -m metainformant --version
+```
+
+The current lock lists CPython 3.14 wheels only for Ray 2.60.0 and no source archive for it. The locked h5py and numcodecs releases also lack CPython 3.15 wheels. Before changing the Python floor, verify the full extras install, wheel installation and complete test matrix on each supported platform. See the [test workflow](../.github/workflows/test.yml) and [lockfile](../uv.lock).

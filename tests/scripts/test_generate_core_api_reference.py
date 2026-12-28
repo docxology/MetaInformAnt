@@ -41,3 +41,28 @@ def test_committed_reference_is_current() -> None:
     assert (
         generator.main(["--check", "--output", str(REFERENCE)]) == 0
     ), "docs/core/API_REFERENCE.md is stale; run python scripts/package/generate_core_api_reference.py"
+
+
+def test_method_boundaries_and_nested_names(tmp_path: Path) -> None:
+    source = tmp_path / "api.py"
+    source.write_text(
+        "class Outer:\n"
+        "    class Inner:\n"
+        "        def read(self, /, key, *, limit=1): pass\n"
+        "        @classmethod\n"
+        "        def build(cls, data, /, option=True): pass\n"
+        "        @staticmethod\n"
+        "        def convert(value, /): pass\n",
+        encoding="utf-8",
+    )
+    symbols = {s.qualified_name: s.signature for s in generator.collect_symbols(tmp_path)}
+    assert symbols["Outer.Inner.read"] == "(key, *, limit = 1)"
+    assert symbols["Outer.Inner.build"] == "(data, /, option = True)"
+    assert symbols["Outer.Inner.convert"] == "(value, /)"
+
+
+def test_package_index_is_current() -> None:
+    import subprocess
+
+    subprocess.run([sys.executable, "docs/api/generate.py", "--check"], cwd=REPO_ROOT, check=True)
+    assert find_broken_doc_links([REPO_ROOT / "docs/api/index.md"], repo_root=REPO_ROOT) == []

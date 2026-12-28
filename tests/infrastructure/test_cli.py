@@ -289,3 +289,13 @@ def test_quality_run_missing_docs_dir_fails(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 1
+
+
+def test_version_matches_project_metadata() -> None:
+    import tomllib
+
+    version = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    result = _run_cli("--version")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"METAINFORMANT {version}\n"
+    assert not result.stderr

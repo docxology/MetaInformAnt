@@ -24,3 +24,6 @@ front_matter:
   files:
     - 01_scope.md
     - 02_table_check.md
+files:
+  - 01_scope.md
+  - 02_table_check.md

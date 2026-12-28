@@ -67,11 +67,11 @@ def _signature(node: ast.FunctionDef | ast.AsyncFunctionDef, *, method: bool = F
 
     args = node.args
     positional = [*args.posonlyargs, *args.args]
+    defaults = [None] * (len(positional) - len(args.defaults)) + list(args.defaults)
+    posonly_count = len(args.posonlyargs)
     if method and positional and positional[0].arg in {"self", "cls"}:
+        posonly_count = max(0, posonly_count - 1)
         positional = positional[1:]
-    all_positional = [*args.posonlyargs, *args.args]
-    defaults = [None] * (len(all_positional) - len(args.defaults)) + list(args.defaults)
-    if method and all_positional and all_positional[0].arg in {"self", "cls"}:
         defaults = defaults[1:]
 
     parts = [_argument_text(argument, default) for argument, default in zip(positional, defaults, strict=True)]
@@ -84,13 +84,9 @@ def _signature(node: ast.FunctionDef | ast.AsyncFunctionDef, *, method: bool = F
     if args.kwarg is not None:
         parts.append(f"**{_argument_text(args.kwarg)}")
 
+    if posonly_count:
+        parts.insert(posonly_count, "/")
     separator = ", ".join(parts)
-    if args.posonlyargs:
-        # Keep the Python 3.8+ positional-only boundary visible.
-        posonly_count = len(args.posonlyargs)
-        rendered = parts[:posonly_count]
-        remaining = parts[posonly_count:]
-        separator = ", ".join([*rendered, "/", *remaining])
     result = f"({separator})"
     return_annotation = _annotation(node.returns)
     if return_annotation:
@@ -115,7 +111,8 @@ def _public_symbols(module_path: Path, module_name: str) -> list[Symbol]:
     tree = ast.parse(source, filename=str(module_path))
     symbols: list[Symbol] = []
 
-    def visit_class(node: ast.ClassDef) -> None:
+    def visit_class(node: ast.ClassDef, prefix: str = "") -> None:
+        name = prefix + node.name
         if node.name.startswith("_"):
             return
         initializer = next(
@@ -130,7 +127,7 @@ def _public_symbols(module_path: Path, module_name: str) -> list[Symbol]:
         symbols.append(
             Symbol(
                 module=module_name,
-                qualified_name=f"{node.name}",
+                qualified_name=name,
                 kind="class",
                 signature=class_signature,
                 summary=_summary(node),
@@ -143,14 +140,14 @@ def _public_symbols(module_path: Path, module_name: str) -> list[Symbol]:
                 symbols.append(
                     Symbol(
                         module=module_name,
-                        qualified_name=f"{node.name}.{child.name}",
+                        qualified_name=f"{name}.{child.name}",
                         kind="method",
                         signature=_signature(child, method=not _is_staticmethod(child)),
                         summary=_summary(child),
                     )
                 )
             elif isinstance(child, ast.ClassDef):
-                visit_class(child)
+                visit_class(child, name + ".")
 
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):

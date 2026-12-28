@@ -7,8 +7,8 @@ import shutil
 from hashlib import sha256
 from pathlib import Path
 
-import matplotlib
-from matplotlib import pyplot as plt
+import yaml
+
 from metainformant.core import io
 from metainformant.core.data import validation
 from metainformant.core.utils.errors import ValidationError
@@ -89,7 +89,11 @@ def benchmark(data_dir: Path) -> list[dict]:
 def render_evidence(results: list[dict], path: Path) -> None:
     valid = [record for record in results if record["expected"] == "valid"]
     scales = [record["rows"] for record in valid]
+    import matplotlib
+
     matplotlib.use("Agg")
+    from matplotlib import pyplot as plt
+
     fig, (checksums, controls) = plt.subplots(1, 2, figsize=(9.5, 3.6), layout="constrained")
     checksums.plot(scales, [record["expected_total"] for record in valid], marker="o", label="Oracle")
     checksums.scatter(
@@ -121,6 +125,11 @@ def main() -> None:
     if destination.exists():
         parser.error("destination must be a new directory")
 
+    config = yaml.safe_load((PROFILE / "config.yaml").read_text(encoding="utf-8"))
+    sections = config["front_matter"]["files"]
+    if sections != config["files"] or sections != sorted(item.name for item in PROFILE.glob("[0-9][0-9]_*.md")):
+        parser.error("section lists must match the ordered numbered Markdown files")
+
     source, data, figures = (
         destination / "docs/manuscript",
         destination / "output/data",
@@ -129,8 +138,8 @@ def main() -> None:
     for directory in (source, data, figures):
         directory.mkdir(parents=True)
     (source / "figures").mkdir()
-    for item in sorted(PROFILE.glob("[0-9][0-9]_*.md")) + [PROFILE / "config.yaml", PROFILE / "references.bib"]:
-        shutil.copyfile(item, source / item.name)
+    for name in (*sections, "config.yaml", "references.bib"):
+        shutil.copyfile(PROFILE / name, source / name)
 
     results = benchmark(data)
     receipt = data / "table_contract.json"
