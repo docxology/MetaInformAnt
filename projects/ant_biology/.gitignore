@@ -4,3 +4,8 @@ __pycache__/
 .ruff_cache/
 output/
 *.pyc
+
+# Database snapshots and authorized imports
+*.sqlite*
+*.parquet
+private/

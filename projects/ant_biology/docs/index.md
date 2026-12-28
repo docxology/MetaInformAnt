@@ -17,6 +17,8 @@ Open `output/index.html` to read the atlas offline. Search by name or finding an
 
 ## Documentation map
 
+- The [species registry](registry.md) links private provider releases to the reading atlas. Its imports are separate from the manuscript inputs.
+
 - [Evidence rules](../data/README.md) define the seven input fields, source expectations and taxonomic ranks.
 - [Source register](sources.md) maps each record to its citation and flags the correction.
 - [Implementation and audit guide](methods.md) describes the module boundary, counts, graph and output contracts.
@@ -25,4 +27,4 @@ Open `output/index.html` to read the atlas offline. Search by name or finding an
 
 ## Scope
 
-The collection covers 24 sources selected for teaching. A gap in this collection says nothing about whether a subject has been studied elsewhere. The project preserves reported names and does not resolve synonyms or assess whether two papers reused the same field data. Read the original papers for their geographic, experimental and statistical limits.
+The collection covers 24 sources selected for teaching. A gap in this collection says nothing about whether a subject has been studied elsewhere. The reading atlas preserves reported names and does not resolve synonyms or assess whether two papers reused the same field data. Read the original papers for their geographic, experimental and statistical limits.

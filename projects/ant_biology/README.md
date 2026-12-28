@@ -1,6 +1,10 @@
 # Ant biology
 
-An offline reading atlas for Formicidae. Search by taxon or finding and filter by theme and topic. Each record links to its source. The first edition contains 24 sources, 18 named species and 17 topics. It is a selective bibliography with original summaries, with gaps in geography, taxa and historical coverage. It does not measure the prevalence of a behavior or provide a census.
+Build a private [species registry](docs/registry.md) from AntWiki, AntWeb, AntMaps and approved GlobalAnts exports. Join observations and reading records by species ID. Export SQLite views to Parquet or CSV for analysis. Bulk provider data are outside this repository.
+
+## Offline reading atlas
+
+Explore Formicidae through published studies. Search by taxon or finding and filter by theme and topic. Each record links to its source. The first edition contains 24 sources, 18 named species and 17 topics. It is a selective bibliography with original summaries, with gaps in geography, taxa and historical coverage. It does not measure the prevalence of a behavior or provide a census.
 
 Read the [documentation](docs/index.md) and [IMRAD paper](docs/manuscript/README.md) for the taxonomic coverage study. Use `uv run --locked python paper.py --check` to recompute the study and `uv run --locked python paper.py` to render it with Pandoc 3 and XeLaTeX.
 
