@@ -3,6 +3,7 @@
 import math
 import re
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from .domains import HEADERS, validate_observation
 
@@ -17,6 +18,7 @@ class Source:
 
 
 SOURCES = {
+    "candidates": Source("candidate", "Per-row HTTPS references", "Unverified name index"),
     "checklist": Source("taxonomy", "Curated project checklist", "Review the checklist sources before use"),
     "observations": Source("observations", "Per-row HTTPS references", "Review each contributing study"),
     "antwiki": Source("taxonomy", "https://antwiki.org/wiki/Downloadable_Data", "Check AntWiki release terms"),
@@ -71,6 +73,8 @@ def binomial(value: str) -> str | None:
 
 class Adapter:
     def __init__(self, source, headers, mapping):
+        if source == "candidates" and (mapping or not {"taxon", "reference"} <= set(headers)):
+            raise ValueError("Use taxon and reference columns without mappings")
         if source == "observations" and (mapping or not set(HEADERS).issubset(headers)):
             raise ValueError("Use the canonical observation headers without field mappings")
         self.source = source
@@ -93,6 +97,8 @@ class Adapter:
             if key not in FIELDS or column not in headers:
                 raise ValueError(f"Invalid field mapping {key}={column}")
             self.cols[key] = column
+        if source == "candidates":
+            self.cols["name"] = "taxon"
         if source == "observations":
             self.cols.update(name="taxon", id="id", trait="trait", value="value", unit="unit")
         if not (self.cols["name"] or self.cols["epithet"]):
@@ -140,6 +146,16 @@ class Adapter:
             raise ValueError("Missing measurement. Preserve missingness explicitly or filter the row.")
         if self.source == "globalants" and not get("trait"):
             raise ValueError("Trait label is blank")
+        if self.source == "candidates":
+            ref = urlsplit(row["reference"])
+            if (
+                not binomial(name)
+                or row["taxon"] != binomial(name)
+                or ref.scheme != "https"
+                or not ref.hostname
+                or ref.username is not None
+            ):
+                raise ValueError("Expected canonical candidate name and HTTPS reference")
         native = get("id") or None
         if self.source == "antweb" and not native:
             native = next((row[col].strip() for col in self.fallback_ids if row[col].strip()), None)

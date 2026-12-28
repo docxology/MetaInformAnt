@@ -1,5 +1,7 @@
 # Ant biology documentation
 
+[Review candidate names and compare reference assemblies](assembly.md) with separate taxonomic and assembly records.
+
 The [reading atlas](../README.md) connects short findings to their source studies. The [manuscript](manuscript/README.md) asks how much subject coverage depends on the taxonomic scope of a record. Use the same checkout for both builds.
 
 ## Reproduce the edition

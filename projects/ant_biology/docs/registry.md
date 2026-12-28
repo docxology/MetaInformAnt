@@ -1,5 +1,7 @@
 # Ant species registry
 
+[Review candidate names and compare reference assemblies](assembly.md) with separate taxonomic and assembly records.
+
 Start with a curated list of valid species. The registry assigns one project UUID to each accepted binomial and uses that key to join evidence from different releases. Keep the database and the original files together. All imports, including the taxonomy, are local. The [reading atlas](../README.md) and [paper](manuscript/README.md) still use the curated bibliography alone.
 
 ## First run

@@ -18,6 +18,9 @@ from .store import fingerprint
 from .study_report import report
 
 TABLES = (
+    "genark_assemblies",
+    "candidate_names",
+    "candidate_genera",
     "module_inventory",
     "domain_coverage",
     "domain_overlap",
@@ -32,6 +35,33 @@ TABLES = (
     "observations",
 )
 CATALOG = """
+CREATE TABLE genark_assemblies AS
+ SELECT series,version,species_id,raw_name AS taxon,native_id AS record_id,value AS accession,
+ json_extract(payload,'$.biosample') AS biosample,json_extract(payload,'$.bioproject') AS bioproject,
+ json_extract(payload,'$.assembly_date') AS assembly_date,
+ CAST(json_extract(payload,'$.selected') AS INTEGER) AS selected
+ FROM records WHERE source='observations' AND trait='assembly'
+ AND json_extract(payload,'$.context')='GenArk assembly metadata'
+ ORDER BY raw_name,series,value;
+CREATE UNIQUE INDEX genark_by_series ON genark_assemblies(series,accession);
+CREATE UNIQUE INDEX genark_selection ON genark_assemblies(series,species_id) WHERE selected=1;
+CREATE TABLE candidate_names AS
+ WITH candidates AS (
+   SELECT name_key, species_id,match_method,count(*) AS citations
+   FROM records WHERE source='candidates' GROUP BY name_key,species_id,match_method
+ ), evidence AS (
+   SELECT name_key,count(*) AS evidence_rows FROM records
+   WHERE source NOT IN ('candidates','antwiki','checklist') GROUP BY name_key
+ )
+ SELECT c.name_key AS name,substr(c.name_key,1,instr(c.name_key,' ')-1) AS genus,
+        c.species_id,c.match_method,c.citations,coalesce(e.evidence_rows,0) AS evidence_rows
+ FROM candidates c LEFT JOIN evidence e USING(name_key)
+ ORDER BY c.species_id IS NULL DESC,evidence_rows DESC,c.name_key;
+CREATE UNIQUE INDEX candidate_by_name ON candidate_names(name);
+CREATE VIEW candidate_genera AS
+ SELECT genus,count(*) AS names,count(species_id) AS linked,
+ sum(species_id IS NULL AND evidence_rows>0) AS pending_with_evidence
+ FROM candidate_names GROUP BY genus ORDER BY names DESC,genus;
 CREATE TABLE domain_coverage AS
  SELECT domain,species_id,count(*) AS records,
    sum(kind='numeric') AS numeric_rows,sum(kind='category') AS categories,sum(kind='accession') AS accessions
@@ -136,6 +166,12 @@ def build(db, destination, pairs=None, models=None):
                 "species_domain_links": len(edges),
                 "methods": sorted(used),
                 "metainformant": mi.__version__,
+                "genark_assemblies": out.execute("SELECT count(*) FROM genark_assemblies").fetchone()[0],
+                "selected_species": out.execute(
+                    "SELECT count(distinct species_id) FROM genark_assemblies WHERE selected=1"
+                ).fetchone()[0],
+                "candidate_names": out.execute("SELECT count(*) FROM candidate_names").fetchone()[0],
+                "linked_candidates": out.execute("SELECT count(species_id) FROM candidate_names").fetchone()[0],
                 "registered_species": out.execute("SELECT count(*) FROM accepted").fetchone()[0],
                 "domains_with_rows": out.execute("SELECT count(distinct domain) FROM domain_coverage").fetchone()[0],
                 "domains_with_species_features": out.execute(

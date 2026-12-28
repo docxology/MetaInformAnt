@@ -38,6 +38,9 @@ def parser():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--db", type=Path, default=OUTPUT / "ants.sqlite")
     commands = cli.add_subparsers(required=True, dest="command")
+    cmd = commands.add_parser("genark", help="Normalize a curated assembly summary TSV")
+    cmd.add_argument("file", type=Path)
+    cmd.add_argument("directory", type=Path)
     cmd = commands.add_parser("fetch", help="Download one public release, without importing")
     cmd.add_argument("source", choices=URLS)
     cmd.add_argument("--directory", type=Path, default=OUTPUT / "raw")
@@ -84,6 +87,10 @@ def run(args):
         return systems_benchmark(args.species)
     if cmd == "benchmark":
         return benchmark(args.species, args.observations)
+    if cmd == "genark":
+        from .genark import convert
+
+        return convert(args.file, args.directory)
     if cmd == "fetch":
         return str(fetch(args.source, args.directory))
     if cmd in ("inspect", "load"):

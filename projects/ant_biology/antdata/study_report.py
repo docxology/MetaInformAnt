@@ -41,6 +41,30 @@ th{color:white;background:#225448}td:first-child{font-weight:550}tbody tr:nth-ch
     rows = db.execute("""SELECT module,matched_species,numeric_rows,category_rows,accession_rows,unresolved_rows
       FROM module_inventory WHERE role='domain' ORDER BY matched_species DESC,module""")
     parts.append(table(["Domain", "Species", "Numeric", "Category", "Accessions", "Unresolved"], rows))
+    if summary["genark_assemblies"]:
+        parts.append(f"""<details><summary>GenArk · {summary["genark_assemblies"]} assembly records · {summary["selected_species"]} matched species with a selected reference</summary>
+        <p>Counts above include assembly records and selected species summaries of the same values.
+        Only species summaries enter the comparisons. RefSeq track counts describe annotations and do not measure expression.
+        The first 100 records appear below. See genark_assemblies.csv for the full inventory.</p>""")
+        parts.append(
+            table(
+                ["Name", "Assembly", "BioSample", "BioProject", "Date", "Use"],
+                db.execute("""
+        SELECT taxon,accession,biosample,bioproject,assembly_date,
+        CASE WHEN species_id IS NULL THEN 'Review' WHEN selected THEN 'Selected' ELSE 'Archive' END
+        FROM genark_assemblies ORDER BY taxon,series,accession LIMIT 100"""),
+            )
+        )
+        parts.append("</details>")
+    if summary["candidate_names"]:
+        parts.append(f"""<details><summary>Name review · {summary["candidate_names"]} distinct candidates · {summary["linked_candidates"]} linked</summary>
+        <p>Candidate lists do not establish acceptance, current distribution or biological observations.
+        Pending with evidence counts unlinked names with other study records under that spelling.
+        See candidate_names.csv and the original citations in records.</p>""")
+        parts.append(
+            table(["Genus", "Names", "Linked", "Pending with evidence"], db.execute("SELECT * FROM candidate_genera"))
+        )
+        parts.append("</details>")
     experiments = db.execute(
         "SELECT e.*,f.trait,f.unit FROM experiments e JOIN features f ON e.target_id=f.feature_id ORDER BY e.rowid"
     ).fetchall()

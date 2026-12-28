@@ -176,7 +176,9 @@ def ingest(
     info = SOURCES[source]
     if not version.strip() or not series.strip() or (source in BACKBONES and series != "default"):
         raise ValueError("Supply a version and series. Taxonomy uses one complete default backbone.")
-    if source in {"globalants", "assemblages", "observations", "checklist"} and not (rights and rights.strip()):
+    if source in {"globalants", "assemblages", "observations", "checklist", "candidates"} and not (
+        rights and rights.strip()
+    ):
         raise ValueError("Record your approved use and restrictions with --rights")
     mapping = mapping or {}
     if wide and (source != "globalants" or set(mapping).intersection({"trait", "value", "unit"})):
