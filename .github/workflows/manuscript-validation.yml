@@ -49,6 +49,7 @@ jobs:
       - name: Render and verify the ant paper
         if: matrix.python == '3.14'
         run: |
+          uv run --no-sync python -m pytest -q projects/ant_biology/tests/test_paper.py
           uv run --no-sync python projects/ant_biology/paper.py
           uv run --no-sync python projects/ant_biology/paper.py --verify
           uv run --no-sync python scripts/check_manuscript.py --root projects/ant_biology

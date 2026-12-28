@@ -72,22 +72,39 @@ def test_section_and_citation_drift(tmp_path: Path) -> None:
     validate(tmp_path, "order")
 
 
-def test_render_receipt(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("profile", "references"), [(".", 3), ("reader", 2)], ids=["methods", "reader"])
+def test_render_receipt(tmp_path: Path, profile: str, references: int) -> None:
     if not all(shutil.which(program) for program in ["pandoc", "xelatex"]):
         pytest.skip("Local preview requires Pandoc and XeLaTeX")
     source = tmp_path / "docs/manuscript"
-    shutil.copytree(PAPER / "reader", source)
+    shutil.copytree(PAPER / profile, source)
+    config = yaml.safe_load((source / "config.yaml").read_text(encoding="utf-8"))
     subprocess.run([sys.executable, PAPER / "render_preview.py", tmp_path], check=True, timeout=180)
     validate(tmp_path)
     output = tmp_path / "output/manuscript"
     assert (output / "preview.pdf").read_bytes().startswith(b"%PDF-")
-    assert "data:image/png;base64," in (output / "preview.html").read_text(encoding="utf-8")
+    html = (output / "preview.html").read_text(encoding="utf-8")
+    assert "data:image/png;base64," in html
+    assert html.count('class="csl-entry"') == references
+    headings = [
+        (source / name).read_text(encoding="utf-8").splitlines()[0].removeprefix("# ") for name in config["files"]
+    ]
+    expected = [config["paper"]["title"], *headings, "References"]
+    if profile == ".":
+        expected.append("16,348")
+        assert "<table" in html
+    assert all(term in " ".join(html.split()) for term in expected)
+    if shutil.which("pdftotext"):
+        text = subprocess.check_output(["pdftotext", output / "preview.pdf", "-"], text=True, timeout=30)
+        assert "??" not in text
+        assert all(term in " ".join(text.split()) for term in expected)
     receipt = output / "render_manifest.json"
     original = receipt.read_bytes()
     receipt.write_text("{}")
     validate(tmp_path, "render.manifest")
     receipt.write_bytes(original)
-    (source / "figures/synthetic_table_counts.png").write_bytes(b"changed")
+    figure = next(iter(json.loads(original)["figures"]))
+    (source / "figures" / figure).write_bytes(b"changed")
     validate(tmp_path, "render.manifest")
 
 
