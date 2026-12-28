@@ -2,6 +2,8 @@
 
 An offline reading atlas for Formicidae. Search by taxon or finding and filter by theme and topic. Each record links to its source. The first edition contains 24 sources, 18 named species and 17 topics. It is a selective bibliography with original summaries, with gaps in geography, taxa and historical coverage. It does not measure the prevalence of a behavior or provide a census.
 
+Read the [documentation](docs/index.md) and [IMRAD paper](docs/manuscript/README.md) for the taxonomic coverage study. Use `uv run --locked python paper.py --check` to recompute the study and `uv run --locked python paper.py` to render it with Pandoc 3 and XeLaTeX.
+
 ## Build and test
 
 From this directory with uv and Python 3.14, run the following commands. The first sync requires GitHub and the Python package index. The project pins [MetaInformAnt](https://github.com/docxology/MetaInformAnt/tree/9ecc082159c6c3004b42450879bbd1cd06a75899) and can run offline once installed.

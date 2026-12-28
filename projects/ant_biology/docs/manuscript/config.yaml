@@ -1,0 +1,39 @@
+paper:
+  title: "Which ants make it onto the reading list?"
+  subtitle: "Taxonomic scope and topic coverage in a curated atlas of ant biology"
+  version: "0.1.0"
+authors:
+  - name: "Ant biology project"
+publication:
+  release_status: unreleased
+  repository_url: https://github.com/docxology/MetaInformAnt/tree/main/projects/ant_biology
+  github_repository: docxology/MetaInformAnt
+  transmission_bookends:
+    enabled: false
+metadata:
+  license: Apache-2.0
+  language: en
+render:
+  formats:
+    pdf: true
+    html: true
+    slides: false
+    docx: false
+    epub: false
+front_matter:
+  files:
+    - 00_abstract.md
+    - 01_introduction.md
+    - 02_methods.md
+    - 03_results.md
+    - 04_discussion.md
+    - 05_availability.md
+files:
+  - 00_abstract.md
+  - 01_introduction.md
+  - 02_methods.md
+  - 03_results.md
+  - 04_discussion.md
+  - 05_availability.md
+study:
+  evidence_sha256: 686ad2602bbd44dc25e99ff189b93724ce3c5017ce64c6e87bdff3d0bc88c037

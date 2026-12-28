@@ -9,7 +9,7 @@ This document describes the CI/CD workflows for the MetaInformAnt project.
 | [Build Package](#build-package) | Push, PR, Manual | Build and validate package |
 | [Test Suite](#test-suite) | Push, PR, Manual | Run tests across platforms |
 | [Release](#release) | Release, Manual | Publish to PyPI |
-| [Manuscript validation](manuscript-validation.yml) | Push to main, PR, manual | Check both exports and API inventories on Python 3.14 and 3.15. Install Pandoc and XeLaTeX for the 3.14 preview test. |
+| [Manuscript validation](manuscript-validation.yml) | Push to main, PR, manual | Check the paper, reader, ant atlas and API inventories on Python 3.14 and 3.15. Install Pandoc and XeLaTeX for the 3.14 preview test. |
 | [Public project examples](projects.yml) | Relevant pushes, PRs and manual runs | Exercise the minimal template and reading atlas against the current checkout. |
 | Security Checks (`security.yml`) | Push and PR to `main`, Manual | Blocking Bandit, pip-audit and pattern audits |
 

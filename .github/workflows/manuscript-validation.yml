@@ -28,6 +28,8 @@ jobs:
       - name: Validate manuscript and API sources
         run: |
           uv run --no-sync python scripts/check_manuscript.py
+          uv run --no-sync python scripts/check_manuscript.py --root projects/ant_biology
+          uv run --no-sync python projects/ant_biology/paper.py --check
           uv run --no-sync python docs/api/generate.py --check --html output/api/signatures.html
           uv run --no-sync python scripts/package/generate_core_api_reference.py --check
           uv run --no-sync python scripts/core_docs_cross_check.py --strict
@@ -36,7 +38,7 @@ jobs:
         if: matrix.python == '3.14'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pandoc texlive-xetex texlive-fonts-recommended lmodern
+          sudo apt-get install -y --no-install-recommends pandoc poppler-utils texlive-xetex texlive-fonts-recommended lmodern
           pandoc --version
           xelatex --version
       - name: Exercise exports, receipts and API index
@@ -44,3 +46,9 @@ jobs:
           uv run --no-sync python -m pytest -q tests/scripts/test_manuscript.py \
             tests/scripts/test_generate_core_api_reference.py \
             tests/infrastructure/test_cli.py::test_version_matches_project_metadata
+      - name: Render and verify the ant paper
+        if: matrix.python == '3.14'
+        run: |
+          uv run --no-sync python projects/ant_biology/paper.py
+          uv run --no-sync python projects/ant_biology/paper.py --verify
+          uv run --no-sync python scripts/check_manuscript.py --root projects/ant_biology

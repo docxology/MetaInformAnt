@@ -219,6 +219,8 @@ def main(argv: list[str] | None = None) -> int:
             "front_matter.files must match files",
         )
     citations: set[str] = set()
+    cross_references: set[str] = set()
+    labels: list[str] = []
     figures: set[str] = set()
     base_resolved = base.resolve()
     missing: list[str] = []
@@ -238,9 +240,21 @@ def main(argv: list[str] | None = None) -> int:
         text = candidate.read_text(encoding="utf-8", errors="replace")
         if PLACEHOLDER.search(text):
             placeholders.append(name)
-        citations.update(re.findall(r"(?<![\w.])@([\w:-]+)", text))
+        # Pandoc-crossref consumes object references before Citeproc reads citations.
+        for key in re.findall(r"(?<![\w.])@([\w:-]+)", text):
+            if key.startswith(("fig:", "eq:", "tbl:", "sec:")):
+                cross_references.add(key)
+            else:
+                citations.add(key)
+        labels.extend(re.findall(r"\{#((?:fig|eq|tbl|sec):[\w-]+)(?=\s|\})", text))
         figures.update(re.findall(r"!\[[^\]]*\]\(figures/([^\s)]+)", text))
         hashes[name] = sha256(candidate)
+    unresolved = sorted(cross_references.difference(labels))
+    check(
+        "manuscript.cross_references",
+        not unresolved and len(set(labels)) == len(labels),
+        f"unresolved={unresolved}, duplicate labels={len(labels) - len(set(labels))}",
+    )
     invalid_figures = sorted(
         name for name in figures if Path(name).name != name or not (base / "figures" / name).is_file()
     )
@@ -298,6 +312,10 @@ def main(argv: list[str] | None = None) -> int:
                         or sha256(candidate) != expected
                     ):
                         stale.append(f"output:{name}")
+            for name, expected in manifest.get("dependencies", {}).items():
+                candidate = (root / name).resolve()
+                if not candidate.is_relative_to(root) or not candidate.is_file() or sha256(candidate) != expected:
+                    stale.append(f"dependency:{name}")
             if "figures" in manifest or manifest.get("renderer"):
                 recorded = manifest.get("figures", {})
                 if not figures.issubset(recorded):

@@ -89,3 +89,15 @@ def test_render_receipt(tmp_path: Path) -> None:
     receipt.write_bytes(original)
     (source / "figures/synthetic_table_counts.png").write_bytes(b"changed")
     validate(tmp_path, "render.manifest")
+
+
+def test_cross_references_are_not_bibliography_entries(tmp_path: Path) -> None:
+    source = tmp_path / "docs/manuscript"
+    shutil.copytree(PAPER, source)
+    chapter = source / "02_architecture.md"
+    chapter.write_text("# Architecture {#sec:design}\n\nSee @sec:design and @eq:total.\n\n$$x$$ {#eq:total}\n")
+    validate(tmp_path)
+    chapter.write_text("# Architecture\n\nSee @fig:missing.\n")
+    validate(tmp_path, "cross_references")
+    chapter.write_text("# Architecture {#sec:design}\n\n## Details {#sec:design}\n")
+    validate(tmp_path, "cross_references")

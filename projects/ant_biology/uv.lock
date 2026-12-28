@@ -15,6 +15,7 @@ dependencies = [
     { name = "matplotlib" },
     { name = "metainformant" },
     { name = "numpy" },
+    { name = "pyyaml" },
 ]
 
 [package.dev-dependencies]
@@ -27,6 +28,7 @@ requires-dist = [
     { name = "matplotlib", specifier = ">=3.8" },
     { name = "metainformant", git = "https://github.com/docxology/MetaInformAnt.git?rev=9ecc082159c6c3004b42450879bbd1cd06a75899" },
     { name = "numpy", specifier = ">=1.24" },
+    { name = "pyyaml", specifier = ">=6.0" },
 ]
 
 [package.metadata.requires-dev]
