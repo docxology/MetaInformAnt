@@ -48,14 +48,20 @@ TABLES = ("experiments", "eligibility", "predictions", "scores", "model_folds", 
 
 def validate(spec):
     required = {"name", "target", "predictors", "models"}
-    if not isinstance(spec, dict) or not required <= spec.keys() or spec.keys() - required - {"log10", "where", "tree"}:
-        raise ValueError("Provide name, target, predictors, models and optional log10, where or tree")
+    if (
+        not isinstance(spec, dict)
+        or not required <= spec.keys()
+        or spec.keys() - required - {"log10", "where", "tree", "block"}
+    ):
+        raise ValueError("Provide name, target, predictors, models and optional log10, where, tree or block")
     if not isinstance(spec["name"], str) or not spec["name"].strip():
         raise ValueError("Experiment name required")
     for kind in ("predictors", "models"):
         names = spec[kind]
         if not isinstance(names, dict) or not names or any(not re.fullmatch("[a-z][a-z0-9_]*", name) for name in names):
             raise ValueError(f"Invalid {kind}")
+    if spec.get("block", "genus") not in ("genus", "matched_genus", "subfamily"):
+        raise ValueError("Expected genus, matched_genus or subfamily block")
     columns = set(spec["predictors"])
     if "target" in columns or "baseline" in spec["models"]:
         raise ValueError("Reserved predictor or model name")
@@ -102,6 +108,14 @@ def cohort(db, spec):
         for k, f in features.items()
     }
     names = dict(db.execute("SELECT species_id,name FROM accepted"))
+    lineage = {}
+    if spec.get("block", "genus") != "genus":
+        if not db.execute("SELECT 1 FROM taxonomy_inputs").fetchone():
+            raise ValueError("A taxonomy directory is required for lineage blocking")
+        lineage = dict(
+            db.execute("""SELECT a.species_id,t.subfamily FROM accepted a
+            JOIN name_audit t ON t.name=a.name WHERE t.subfamily IS NOT NULL""")
+        )
     subjects = []
     excluded = []
     values = []
@@ -113,6 +127,9 @@ def cohort(db, spec):
         elif missing:
             excluded.append((key, genus, "missing:" + ",".join(missing), None))
         else:
+            if spec.get("block", "genus") != "genus" and key not in lineage:
+                excluded.append((key, genus, "unresolved_lineage", None))
+                continue
             subjects.append((key, names[key], genus))
             values.append([col[key] for col in columns.values()])
     data = np.array(values, dtype=float).reshape(-1, len(columns))
@@ -123,7 +140,7 @@ def cohort(db, spec):
             if np.any(data[:, i] <= 0):
                 raise ValueError(f"log10 requires positive {key} values")
             data[:, i] = np.log10(data[:, i])
-    return subjects, excluded, data, features["target"]["feature_id"]
+    return subjects, excluded, data, features["target"]["feature_id"], lineage
 
 
 def fit_fold(x, y, train, test, indices):
@@ -153,23 +170,29 @@ def evaluate(db, spec, used):
     from sklearn.model_selection import GroupKFold
 
     validate(spec)
-    subjects, excluded, data, target = cohort(db, spec)
+    subjects, excluded, data, target, lineage = cohort(db, spec)
     name = spec["name"]
     models = {"baseline": [], **spec["models"]}
     keys = list(spec["predictors"])
     n = len(subjects)
     groups = np.array([r[2] for r in subjects])
     unique, group_index = np.unique(groups, return_inverse=True)
+    blocks = groups
+    if spec.get("block") == "subfamily":
+        blocks = np.array([lineage[key] for key, _, _ in subjects])
+        if len(set(zip(groups, blocks, strict=True))) != len(unique):
+            raise ValueError("Inconsistent subfamilies within genus")
+    block_count = len(np.unique(blocks))
     y, x = data[:, 0], data[:, 1:]
     status = "evaluated"
     folds = []
-    if n < 20 or len(unique) < 5:
+    if n < 20 or block_count < 5:
         status = "insufficient_support"
     elif np.ptp(y) == 0:
         status = "constant_target"
     else:
-        splits = len(unique) if len(unique) <= 100 else 10
-        folds = list(GroupKFold(n_splits=splits).split(x, y, groups))
+        splits = block_count if block_count <= 100 else 10
+        folds = list(GroupKFold(n_splits=splits).split(x, y, blocks))
         minimum = max(10, 3 * max(map(len, models.values())))
         if any(len(train) < minimum or np.ptp(y[train]) == 0 for train, _ in folds):
             status = "insufficient_training_variation"

@@ -11,13 +11,15 @@ from metainformant.core import io
 from metainformant.ecology import species_richness
 from metainformant.networks.analysis.graph_core import create_network
 
-from . import evaluation
+from . import contrasts, evaluation, taxonomy
 from .domains import DOMAINS, SERVICES
 from .learning import SCHEMA, compare, summarize
 from .store import fingerprint
 from .study_report import report
 
 TABLES = (
+    "within_genera",
+    "domain_readiness",
     "genark_assemblies",
     "candidate_names",
     "candidate_genera",
@@ -109,7 +111,36 @@ def inventory(db, used):
         )
 
 
-def build(db, destination, pairs=None, models=None):
+def readiness(db):
+    """Count shared usable species and best numeric overlap for all domain pairs."""
+    db.execute("""CREATE TABLE domain_readiness(
+        domain_a TEXT,domain_b TEXT,shared_species INTEGER,shared_numeric INTEGER,
+        best_numeric_overlap INTEGER,feature_a INTEGER,feature_b INTEGER,PRIMARY KEY(domain_a,domain_b))""")
+    db.execute("""CREATE TEMP TABLE usable AS SELECT domain,species_id,feature_id,kind
+            FROM features JOIN values_by_species USING(feature_id)""")
+    db.execute("CREATE INDEX usable_idx ON usable(species_id,domain)")
+    db.execute("""INSERT INTO domain_readiness
+      WITH domain_species AS (
+          SELECT domain,species_id,max(kind='numeric') AS numeric FROM usable GROUP BY domain,species_id
+      ), shared AS (
+          SELECT x.domain a,y.domain b,count(*) n,sum(x.numeric*y.numeric) both_num
+          FROM domain_species x JOIN domain_species y USING(species_id) WHERE x.domain<y.domain GROUP BY 1,2
+      ), hits AS (
+          SELECT x.domain a,y.domain b,x.feature_id i,y.feature_id j,count(*) n
+          FROM usable x JOIN usable y USING(species_id)
+          WHERE x.domain<y.domain AND x.kind='numeric' AND y.kind='numeric' GROUP BY 1,2,3,4
+      ), best AS (
+          SELECT *,row_number() OVER(PARTITION BY a,b ORDER BY n DESC,i,j) AS position FROM hits
+      )
+      SELECT x.module,y.module,coalesce(s.n,0),coalesce(s.both_num,0),coalesce(h.n,0),h.i,h.j
+      FROM module_inventory x JOIN module_inventory y ON x.module<y.module
+      LEFT JOIN shared s ON x.module=s.a AND y.module=s.b
+      LEFT JOIN best h ON x.module=h.a AND y.module=h.b AND h.position=1
+      WHERE x.role='domain' AND y.role='domain' ORDER BY x.module,y.module""")
+    db.execute("DROP TABLE temp.usable")
+
+
+def build(db, destination, pairs=None, models=None, *, taxonomy_directory=None):
     """Copy the registry first so analytical results cannot race a refresh."""
     if models is None:
         models = []
@@ -127,11 +158,14 @@ def build(db, destination, pairs=None, models=None):
             out.row_factory = sqlite3.Row
             db.backup(out)
             out.execute("PRAGMA foreign_keys=ON")
-            out.executescript(SCHEMA + CATALOG + evaluation.SCHEMA)
+            out.executescript(SCHEMA + CATALOG + evaluation.SCHEMA + contrasts.SCHEMA + taxonomy.SCHEMA)
             used = {"core"}
             with out:
+                if taxonomy_directory is not None:
+                    taxonomy.audit(out, taxonomy_directory)
                 summarize(out, used)
                 compare(out, [] if pairs is None else pairs, used)
+                contrasts.screen(out)
                 for spec in models:
                     evaluation.evaluate(out, spec, used)
                 edges = [
@@ -150,12 +184,13 @@ def build(db, destination, pairs=None, models=None):
                     )
                     used.update(["networks", "ecology"])
                 inventory(out, used)
+                readiness(out)
             if (
                 out.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
                 or out.execute("PRAGMA foreign_key_check").fetchone()
             ):
                 raise ValueError("Invalid database")
-            for table in TABLES + evaluation.TABLES:
+            for table in TABLES + evaluation.TABLES + (taxonomy.TABLES if taxonomy_directory is not None else ()):
                 cur = out.execute(f"SELECT * FROM {table}")
                 with (stage / (table + ".csv")).open("w", encoding="utf-8", newline="") as handle:
                     writer = csv.writer(handle)
@@ -165,6 +200,10 @@ def build(db, destination, pairs=None, models=None):
                 "species_with_observations": species,
                 "species_domain_links": len(edges),
                 "methods": sorted(used),
+                "taxonomy_checked": out.execute("SELECT count(*) FROM candidate_audit").fetchone()[0],
+                "within_genus_pairs": out.execute(
+                    "SELECT count(*) FROM within_genera WHERE status='screened'"
+                ).fetchone()[0],
                 "metainformant": mi.__version__,
                 "genark_assemblies": out.execute("SELECT count(*) FROM genark_assemblies").fetchone()[0],
                 "selected_species": out.execute(

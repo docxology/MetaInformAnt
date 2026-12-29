@@ -41,6 +41,46 @@ th{color:white;background:#225448}td:first-child{font-weight:550}tbody tr:nth-ch
     rows = db.execute("""SELECT module,matched_species,numeric_rows,category_rows,accession_rows,unresolved_rows
       FROM module_inventory WHERE role='domain' ORDER BY matched_species DESC,module""")
     parts.append(table(["Domain", "Species", "Numeric", "Category", "Accessions", "Unresolved"], rows))
+    if summary["taxonomy_checked"]:
+        parts.append("""<h2>Candidate name audit</h2><p>Both means an exact NCBI species name and a listed checklist name.
+        An index page alone provides a lead for review. Missing evidence can reflect incomplete source coverage.
+        No match here changes a species ID. See candidate_audit.csv and name_evidence.csv for individual results.</p>""")
+        parts.append(
+            table(
+                ["Evidence", "Names", "With study records"],
+                db.execute("""
+            SELECT decision,count(*),sum(evidence_rows>0) FROM candidate_audit GROUP BY decision ORDER BY count(*) DESC,decision"""),
+            )
+        )
+    parts.append("""<details><summary>Cross-domain measurement availability</summary>
+      <p>Usable species have unambiguous species summaries in both domains. The best pair is the largest overlap
+      between two numeric features. This table shows positive overlaps. See domain_readiness.csv for all pairs.</p>""")
+    parts.append(
+        table(
+            ["Domains", "Usable species", "Both numeric", "Best pair", "Features"],
+            db.execute("""
+      SELECT d.domain_a||' × '||d.domain_b,shared_species,shared_numeric,best_numeric_overlap,
+       a.trait||' × '||b.trait FROM domain_readiness d LEFT JOIN features a ON d.feature_a=a.feature_id
+       LEFT JOIN features b ON d.feature_b=b.feature_id WHERE shared_species>0
+       ORDER BY best_numeric_overlap DESC,shared_species DESC,domain_a,domain_b"""),
+        )
+    )
+    parts.append("</details>")
+    if summary["within_genus_pairs"]:
+        parts.append("""<h2>Within-genus comparisons</h2><p>Only genera with variation in both traits contribute.
+        We center ranks within each genus and shuffle the second trait within genera 1,999 times.
+        Adjusted values use Benjamini–Hochberg across eligible pairs. Shared protocols and study selection
+        still affect these exploratory results.</p>""")
+        parts.append(
+            table(
+                ["Features", "Species", "Genera", "Pooled ρ", "Within-genus r", "Adjusted p"],
+                db.execute("""
+        SELECT a.series||' / '||a.trait||' × '||b.series||' / '||b.trait,w.used_species,w.informative_genera,
+        c.spearman,w.rho,w.adjusted_p FROM within_genera w JOIN comparisons c USING(left_id,right_id)
+        JOIN features a ON a.feature_id=w.left_id JOIN features b ON b.feature_id=w.right_id
+        WHERE w.status='screened' ORDER BY w.adjusted_p,w.left_id,w.right_id"""),
+            )
+        )
     if summary["genark_assemblies"]:
         parts.append(f"""<details><summary>GenArk · {summary["genark_assemblies"]} assembly records · {summary["selected_species"]} matched species with a selected reference</summary>
         <p>Counts above include assembly records and selected species summaries of the same values.
@@ -76,9 +116,11 @@ th{color:white;background:#225448}td:first-child{font-weight:550}tbody tr:nth-ch
         for run in experiments:
             key = run["experiment"]
             parts.append(f"""<details open><summary>{escape(key)} · <span>{run["included"]} species · {run["genera"]} genera</span></summary>
-            <p>Target {escape(run["trait"])} ({escape(run["unit"])}), {run["scale"]} scale. {run["target_species"] - run["included"]} target species excluded by filters or missing predictors.
+            <p>Target {escape(run["trait"])} ({escape(run["unit"])}), {run["scale"]} scale. {run["target_species"] - run["included"]} target species excluded by filters, missing predictors or lineage checks.
             {run["folds"]} folds · {run["status"].replace("_", " ")}.</p>""")
             spec = json.loads(run["definition"])
+
+            parts.append(f"<p>Validation groups · {escape(spec.get('block', 'genus').replace('_', ' '))}</p>")
 
             def describe(key):
                 item = spec["predictors"][key]

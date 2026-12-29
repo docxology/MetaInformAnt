@@ -38,6 +38,7 @@ def parser():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--db", type=Path, default=OUTPUT / "ants.sqlite")
     commands = cli.add_subparsers(required=True, dest="command")
+    commands.add_parser("ncbi-index", help="Export installed Taxoniq Formicidae nodes").add_argument("file", type=Path)
     cmd = commands.add_parser("genark", help="Normalize a curated assembly summary TSV")
     cmd.add_argument("file", type=Path)
     cmd.add_argument("directory", type=Path)
@@ -71,6 +72,7 @@ def parser():
     cmd.add_argument("--format", choices=["csv", "parquet"], default="parquet")
     cmd = commands.add_parser("systems", help="Create a private cross-domain evidence snapshot")
     cmd.add_argument("directory", type=Path)
+    cmd.add_argument("--taxonomy", type=Path, help="Directory containing nodes.tsv and references.tsv")
     cmd.add_argument("--models", type=Path, help="JSON array of genus-held-out evaluations")
     cmd.add_argument("--pairs", type=Path, help="JSON array of feature pairs to compare")
     cmd = commands.add_parser("benchmark-systems", help="Run a synthetic four-domain analysis in temporary storage")
@@ -87,6 +89,10 @@ def run(args):
         return systems_benchmark(args.species)
     if cmd == "benchmark":
         return benchmark(args.species, args.observations)
+    if cmd == "ncbi-index":
+        from .ncbi_taxonomy import export_subtree
+
+        return export_subtree(args.file)
     if cmd == "genark":
         from .genark import convert
 
@@ -132,6 +138,7 @@ def run(args):
                 args.directory,
                 json.loads(args.pairs.read_text(encoding="utf-8")) if args.pairs else None,
                 json.loads(args.models.read_text(encoding="utf-8")) if args.models else None,
+                taxonomy_directory=args.taxonomy,
             )
         if cmd == "export":
             return export(db, args.directory, args.format)

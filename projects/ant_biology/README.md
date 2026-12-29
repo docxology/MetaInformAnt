@@ -1,5 +1,7 @@
 # Ant biology
 
+[Audit species names and cross-domain coverage](docs/taxonomy.md) using taxonomy snapshots, within-genus comparisons and subfamily validation.
+
 [Review candidate names and compare reference assemblies](docs/assembly.md) with separate taxonomic and assembly records.
 
 Build a private [species registry](docs/registry.md) from AntWiki, AntWeb, AntMaps and approved GlobalAnts exports. Join observations and reading records by species ID. Export SQLite views to Parquet or CSV for analysis. Bulk provider data are outside this repository.

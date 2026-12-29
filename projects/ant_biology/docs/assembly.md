@@ -1,5 +1,7 @@
 # Linking names and reference assemblies
 
+[Audit species names and cross-domain coverage](taxonomy.md) using taxonomy snapshots, within-genus comparisons and subfamily validation.
+
 The [registry](registry.md) maintains a curated checklist, candidate names and assembly observations separately. Assign species identities only from the checklist. The procedures here use local files with documented rights. Keep inputs and outputs private.
 
 ## Screen names before adding species

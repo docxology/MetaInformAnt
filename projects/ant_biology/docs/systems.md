@@ -1,5 +1,7 @@
 # Comparative ant biology
 
+[Audit species names and cross-domain coverage](taxonomy.md) using taxonomy snapshots, within-genus comparisons and subfamily validation.
+
 [Review candidate names and compare reference assemblies](assembly.md) with separate taxonomic and assembly records.
 
 The systems command joins structured observations to the [species registry](registry.md). It creates a private snapshot for evaluating coverage and comparing explicitly selected species summaries. The [reading atlas](../README.md) remains a separate bibliography. Neither the bibliography nor the manuscript consumes these private records.
