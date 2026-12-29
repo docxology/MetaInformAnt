@@ -1,6 +1,7 @@
 """Read historical AntWiki Cargo page exports without activating a backbone."""
 
 import csv
+import html
 import json
 import tempfile
 from collections import Counter
@@ -62,7 +63,21 @@ def summaries(page):
         )
 
 
-def convert(source, destination, reference):
+def documentation(page):
+    """Count positive documentation signals independently of row alignment and taxon identity."""
+    for field, domain, trait, context in [
+        ("Associate_Source", "networks", "associate_sources", "Distinct nonblank source fields for associates"),
+        ("TypeSpecimen_Country", "spatial", "type_countries", "Distinct reported type country fields"),
+        ("TypeSpecimen_Institution", "ontology", "type_institutions", "Distinct type repository labels"),
+        ("TypeSpecimen_PublishedName", "ontology", "type_names", "Distinct published names on type records"),
+    ]:
+        labels = {" ".join(html.unescape(text).split()) for text in values(page.get(field))}
+        labels.discard("")
+        if labels:
+            yield domain, trait, len(labels), "labels", context
+
+
+def convert(source, destination, reference, *, include_documentation=False):
     """Create a private TSV and receipt in a fresh directory. Never infer accepted names."""
     url = urlsplit(reference)
     if url.scheme != "https" or not url.hostname or url.username is not None or url.query or url.fragment:
@@ -94,7 +109,10 @@ def convert(source, destination, reference):
                 if not exact(page):
                     continue
                 eligible += 1
-                for domain, trait, value, unit, context in summaries(page):
+                rows = list(summaries(page))
+                if include_documentation:
+                    rows.extend(documentation(page))
+                for domain, trait, value, unit, context in rows:
                     key = name.replace(" ", "_") + "-" + trait + "-taxon"
                     writer.writerow(
                         [key, name, domain, trait, value, unit, "numeric", "species", name, context, reference]
@@ -109,6 +127,8 @@ def convert(source, destination, reference):
             sha256=fingerprint(path),
             reference=reference,
         )
+        if include_documentation:
+            result["include_documentation"] = True
         (stage / "manifest.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
         stage.rename(destination)
     return result

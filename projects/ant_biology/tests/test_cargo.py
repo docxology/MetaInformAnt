@@ -54,3 +54,32 @@ def test_bad_archive(tmp_path):
         assert not dest.exists()
     with pytest.raises(ValueError, match="HTTPS"):
         convert(path, dest, "https://example.org/?token=private")
+
+
+def test_optional_documentation_counts(tmp_path):
+    raw = tmp_path / "pages.json"
+    page = dict(
+        Page="Atta alba",
+        TaxonName_Species="Atta alba",
+        TaxonName_Genus="Atta",
+        Associate_Source=["X &amp; Y", ["X  & Y", "Z; W", "&nbsp;"]],
+        TypeSpecimen_Institution="Museum",
+        TypeSpecimen_PublishedName=["Atta beta", "Atta beta"],
+        TypeSpecimen_Country=[None, " "],
+    )
+    raw.write_text(json.dumps({"antwiki": [page, dict(page, TaxonName_Species="", Page="Atta")]}))
+    ref = "https://example.org/archive"
+    default = convert(raw, tmp_path / "default", ref)
+    assert default["rows"] == 0
+    dest = tmp_path / "with"
+    args = parser().parse_args(["cargo", str(raw), str(dest), "--reference", ref, "--documentation"])
+    report = run(args)
+    assert report["include_documentation"] and report["rows"] == 3
+    with closing(connect(tmp_path / "study.sqlite")) as db:
+        ingest(db, "observations", dest / "observations.tsv", "1", rights="test only")
+        assert dict(db.execute("SELECT trait,value FROM observations")) == {
+            "associate_sources": "2",
+            "type_institutions": "1",
+            "type_names": "1",
+        }
+        assert not db.execute("SELECT 1 FROM species").fetchone()

@@ -43,6 +43,7 @@ def parser():
     cmd.add_argument("file", type=Path)
     cmd.add_argument("directory", type=Path)
     cmd.add_argument("--reference", required=True)
+    cmd.add_argument("--documentation", action="store_true", help="Include source and type record coverage counts")
     cmd = commands.add_parser("genark", help="Normalize a curated assembly summary TSV")
     cmd.add_argument("file", type=Path)
     cmd.add_argument("directory", type=Path)
@@ -104,7 +105,7 @@ def run(args):
     if cmd == "cargo":
         from .cargo import convert
 
-        return convert(args.file, args.directory, args.reference)
+        return convert(args.file, args.directory, args.reference, include_documentation=args.documentation)
     if cmd == "genark":
         from .genark import convert
 

@@ -161,3 +161,23 @@ unrecognized labels excluded at the page level. Associate coverage counts
 distinct binomial labels regardless of direction. These counts depend on
 reporting effort. They cannot establish phenology, interaction strength or
 the absence of a partner. A missing field yields no measurement.
+
+### Measure documentation coverage
+
+Add `--documentation` to the `cargo` command to include four optional species-page summaries.
+This keeps the provenance indicators in the same source series as the other archive measurements.
+The default export remains unchanged.
+
+| Trait | Unit of observation | Interpretation |
+| --- | --- | --- |
+| `associate_sources` | Distinct source field strings | Proxy for documentation effort. A field may cite several papers or one database. |
+| `type_countries` | Distinct type country strings | Collection documentation. Do not use it as a range estimate. |
+| `type_institutions` | Distinct repository labels | Multiple spellings may identify one repository. |
+| `type_names` | Distinct names on type specimens | Evidence for review. These names do not create aliases. |
+
+Counts ignore blank fields after decoding HTML entities and collapsing whitespace.
+The converter treats the fields independently because archival arrays can differ in length.
+Missing fields produce no observation. To test whether documentation explains a result,
+compare source counts alone, associate counts alone and both predictors on the same
+held-out species. Both counts come from one archive, so this sensitivity analysis
+cannot establish a biological mechanism.
