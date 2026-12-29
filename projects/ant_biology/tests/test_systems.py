@@ -10,12 +10,13 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from antdata.domains import DOMAINS, HEADERS, SERVICES
 from antdata.export import export
 from antdata.store import connect, fingerprint, ingest
 from antdata.systems import build
+
+ROOT = Path(__file__).resolve().parents[1]
 
 NAMES = ["Lasius niger", "Formica rufa", "Atta cephalotes", "Atta colombica", "Lasius flavus", "Formica fusca"]
 
@@ -177,3 +178,31 @@ def test_scale_cli_and_format():
     assert summary["synthetic"] is True
     with (ROOT / "data/observations_header.tsv").open() as stream:
         assert tuple(next(csv.reader(stream, delimiter="\t"))) == HEADERS
+
+
+def test_domain_support_across_series_and_genera(db, tmp_path):
+    # In each of three genera, one of two species is measured in both domains.
+    for series, entries in {
+        "a": [(0, "dna"), (0, "phenotype"), (1, "dna"), (2, "phenotype"), (2, "dna")],
+        "b": [(1, "phenotype"), (2, "phenotype"), (2, "dna")],
+    }.items():
+        path = tmp_path / (series + ".tsv")
+        with path.open("w", newline="") as handle:
+            writer = csv.writer(handle, delimiter="\t")
+            writer.writerow(HEADERS)
+            writer.writerows(row(i, trait=domain, domain=domain) for i, domain in entries)
+        ingest(db, "observations", path, "1", series=series, rights="test data")
+    out = tmp_path / "support"
+    build(db, out)
+    with closing(connect(out / "systems.sqlite")) as read:
+        assert tuple(
+            read.execute("""SELECT shared_species,shared_genera,distinct_series_species,
+            min_after_series_drop,limiting_series,min_after_genus_drop,largest_genus,expected_within_genera
+            FROM domain_support WHERE domain_a='dna' AND domain_b='phenotype'""").fetchone()
+        ) == (3, 3, 2, 1, "a", 2, "Atta", 1.5)
+        assert (
+            read.execute("SELECT count(*) FROM domain_support").fetchone()[0] == len(DOMAINS) * (len(DOMAINS) - 1) // 2
+        )
+        assert not read.execute(
+            "SELECT 1 FROM domain_support WHERE shared_species=0 AND limiting_series IS NOT NULL"
+        ).fetchone()

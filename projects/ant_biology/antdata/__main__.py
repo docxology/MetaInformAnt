@@ -39,6 +39,10 @@ def parser():
     cli.add_argument("--db", type=Path, default=OUTPUT / "ants.sqlite")
     commands = cli.add_subparsers(required=True, dest="command")
     commands.add_parser("ncbi-index", help="Export installed Taxoniq Formicidae nodes").add_argument("file", type=Path)
+    cmd = commands.add_parser("cargo", help="Summarize a local AntWiki Cargo page archive")
+    cmd.add_argument("file", type=Path)
+    cmd.add_argument("directory", type=Path)
+    cmd.add_argument("--reference", required=True)
     cmd = commands.add_parser("genark", help="Normalize a curated assembly summary TSV")
     cmd.add_argument("file", type=Path)
     cmd.add_argument("directory", type=Path)
@@ -97,6 +101,10 @@ def run(args):
         from .ncbi_taxonomy import export_subtree
 
         return export_subtree(args.file)
+    if cmd == "cargo":
+        from .cargo import convert
+
+        return convert(args.file, args.directory, args.reference)
     if cmd == "genark":
         from .genark import convert
 

@@ -11,7 +11,7 @@ from metainformant.core import io
 from metainformant.ecology import species_richness
 from metainformant.networks.analysis.graph_core import create_network
 
-from . import contrasts, evaluation, representation, taxonomy
+from . import contrasts, evaluation, representation, support, taxonomy
 from .domains import DOMAINS, SERVICES
 from .learning import SCHEMA, compare, summarize
 from .store import fingerprint
@@ -20,6 +20,7 @@ from .study_report import report
 TABLES = (
     "within_genera",
     "domain_readiness",
+    "domain_support",
     "genark_assemblies",
     "candidate_names",
     "candidate_genera",
@@ -192,6 +193,7 @@ def build(db, destination, pairs=None, models=None, *, taxonomy_directory=None, 
                     used.update(["networks", "ecology"])
                 inventory(out, used)
                 readiness(out)
+                support.evaluate(out)
             if (
                 out.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
                 or out.execute("PRAGMA foreign_key_check").fetchone()

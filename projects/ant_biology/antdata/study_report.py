@@ -100,6 +100,28 @@ th{color:white;background:#225448}td:first-child{font-weight:550}tbody tr:nth-ch
         )
     )
     parts.append("</details>")
+    parts.append("""<details><summary>How much overlap survives the loss of one source or genus?</summary>
+      <p>Each minimum removes one entire series or genus at a time. The expected count assumes
+      independent sampling within each genus on the working checklist. Shared coverage can reflect
+      editorial or sampling choices. Different series may reuse the same underlying data.</p>""")
+    parts.append(
+        table(
+            [
+                "Domains",
+                "Shared",
+                "Expected",
+                "Different series",
+                "Minimum after series loss",
+                "Limiting series",
+                "Minimum after genus loss",
+                "Largest genus",
+            ],
+            db.execute("""SELECT domain_a||' × '||domain_b,shared_species,expected_within_genera,
+            distinct_series_species,min_after_series_drop,limiting_series,min_after_genus_drop,largest_genus
+            FROM domain_support WHERE shared_species>0 ORDER BY shared_species DESC,domain_a,domain_b"""),
+        )
+    )
+    parts.append("</details>")
     if summary["within_genus_pairs"]:
         parts.append("""<h2>Within-genus comparisons</h2><p>Only genera with variation in both traits contribute.
         We center ranks within each genus and shuffle the second trait within genera 1,999 times.

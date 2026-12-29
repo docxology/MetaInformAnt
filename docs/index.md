@@ -122,21 +122,21 @@ flowchart TD
     B -->|Counts<br/>Matrix| F[Expression / Abundance]
     B -->|Networks<br/>Edges| G[Pathways / Interactions]
     
-    C -->|DNA| H[dna]<br>Sequences, alignment, trees
-    C -->|RNA| I[rna]<br>Amalgkit, ENA/SRA
-    C -->|Proteins| J[protein]<br>Structure + function
-    C -->|Epigenetic| K[epigenome]<br>Bisulfite, ChIP-seq
+    C -->|DNA| H["dna<br/>Sequences, alignment, trees"]
+    C -->|RNA| I["rna<br/>Amalgkit, ENA/SRA"]
+    C -->|Proteins| J["protein<br/>Structure + function"]
+    C -->|Epigenetic| K["epigenome<br/>Bisulfite, ChIP-seq"]
     
-    D --> L[gwas]<br>Association testing
-    D --> M[multiomics]<br>eQTL, integration
+    D --> L["gwas<br/>Association testing"]
+    D --> M["multiomics<br/>eQTL, integration"]
     
-    E --> N[ontology]<br>GO, KEGG, enrichment
-    E --> O[phenotype]<br>Trait analysis
+    E --> N["ontology<br/>GO, KEGG, enrichment"]
+    E --> O["phenotype<br/>Trait analysis"]
     
-    F --> P[singlecell]<br>scRNA-seq, clustering
-    F --> Q[metagenomics]<br>16S, metagenome
+    F --> P["singlecell<br/>scRNA-seq, clustering"]
+    F --> Q["metagenomics<br/>16S, metagenome"]
     
-    G --> R[networks]<br>Graph + pathway analysis
+    G --> R["networks<br/>Graph + pathway analysis"]
     
     style H fill:#e1f5ff
     style I fill:#e1f5ff
@@ -151,7 +151,7 @@ flowchart TD
     style R fill:#e1f5ff
 ```
 
-Click any module name for detailed documentation.
+Use the links in the module table above to open each guide.
 
 ---
 

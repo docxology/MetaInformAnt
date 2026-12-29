@@ -40,7 +40,7 @@ The client rejects partial HTTP responses, obvious error pages and archives with
 
 ### Retrieve public files
 
-Only `fetch` makes provider requests. Each command attempts a single public bulk release. No login or crawling is required. The downloader tries the AntWiki file redirect, the AntWeb Darwin Core Archive endpoint listed in GBIF metadata and the GABI 1.0 ZIP respectively. The current deployment could not reach these bulk endpoints. Confirm live availability, schema, terms and record counts before production use. In particular, publisher redirects and column names can change.
+Both `fetch` and `acquire` make provider requests. Each command attempts a single public bulk release. No login or crawling is required. The downloader tries the AntWiki file redirect, the AntWeb Darwin Core Archive endpoint listed in GBIF metadata and the GABI 1.0 ZIP respectively. The current deployment could not reach these bulk endpoints. Confirm live availability, schema, terms and record counts before production use. In particular, publisher redirects and column names can change.
 
 ```sh
 uv run --locked python -m antdata fetch antwiki
@@ -137,3 +137,27 @@ ORDER BY specimen_rows DESC, name;
 ```
 
 Start with one SQLite writer and local Parquet for analytical scans. The benchmark builds synthetic files, times ingestion and aggregation, tests 200 warm indexed lookups and runs an integrity check. Measure again with real field widths, storage and concurrency before choosing paid infrastructure. Consider PostgreSQL with PostGIS for concurrent writers or polygon queries. Future genome catalog records can reference the same UUID with a separate accession, version, source and attribution table. No genome data are included.
+
+### Import an archived AntWiki Cargo page export
+
+Use a local UTF-8 JSON object with an `antwiki` array and unique `Page` fields.
+Supply the exact HTTPS source citation. The conversion records both SHA-256
+digests and leaves the original archive and active registry unchanged.
+
+```sh
+uv run --locked python -m antdata cargo "$ARCHIVE" output/cargo --reference "$CITATION"
+uv run --locked python -m antdata --db output/study.sqlite load observations output/cargo/observations.tsv --series cargo --version "$EDITION" --rights "$RIGHTS"
+```
+
+A canonical binomial must equal the recorded species and agree with its genus.
+Pages with a subspecies, classification status or fossil formation are excluded.
+Retain the original pages for audit. This screen does not verify current validity.
+An archival name match must never automatically promote a checklist entry.
+
+Nested values are flattened per field. Only one distinct positive integer
+is retained for each chromosome or antennal count. Disagreement is excluded.
+Flight coverage counts distinct reported calendar months across sites, with
+unrecognized labels excluded at the page level. Associate coverage counts
+distinct binomial labels regardless of direction. These counts depend on
+reporting effort. They cannot establish phenology, interaction strength or
+the absence of a partner. A missing field yields no measurement.

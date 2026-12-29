@@ -112,3 +112,19 @@ FROM comparisons c JOIN features a ON a.feature_id=c.left_id
 JOIN features b ON b.feature_id=c.right_id
 WHERE c.scope='across';
 ```
+
+### Test dependence on individual data sources
+
+Use `domain_support.csv` to interpret overlap before fitting a model. It covers
+all domain pairs and uses the same unambiguous species summaries as
+`domain_readiness.csv`. A species contributes once per domain, regardless of
+the number of traits. The HTML report shows pairs with positive overlap.
+
+- `distinct_series_species` counts species for which one can choose different series for the two domains. Series can share specimens and citations.
+- `min_after_series_drop` is the fewest shared species left after removing one entire series, across all single removals. A species disappears if either side loses its only series. `limiting_series` is blank when no removal reduces support.
+- `min_after_genus_drop` excludes the largest contributing genus. Ties in either analysis use alphabetical order.
+- `expected_within_genera` sums the product of the two domain counts divided by the number of accepted working names in each genus. This describes independent sampling conditional on genus and the chosen checklist. Changing that denominator changes the expectation.
+
+These counts describe availability. They cannot establish biological association
+or replace a feature-specific validation split. A missing domain contributes
+zero overlap. An unmeasured trait remains missing.
