@@ -10,7 +10,15 @@ from .sources import binomial
 from .store import fingerprint
 
 FIELDS = ("name", "status", "senior", "subfamily", "year", "areas", "reference", "locator")
-TABLES = ("taxonomy_inputs", "ncbi_nodes", "name_evidence", "area_mentions", "name_audit", "candidate_audit")
+TABLES = (
+    "taxonomy_inputs",
+    "ncbi_nodes",
+    "name_evidence",
+    "area_mentions",
+    "name_audit",
+    "candidate_audit",
+    "record_keys",
+)
 SCHEMA = """
 CREATE TABLE taxonomy_inputs(file TEXT PRIMARY KEY,sha256 TEXT,rows INTEGER);
 CREATE TABLE ncbi_nodes(tax_id INTEGER PRIMARY KEY,name TEXT,rank TEXT,parent_id INTEGER REFERENCES ncbi_nodes,
@@ -27,6 +35,12 @@ CREATE TABLE name_audit(
  tax_id INTEGER REFERENCES ncbi_nodes,listed INTEGER,synonym INTEGER,fossil INTEGER,
  indexed INTEGER,reference_rows INTEGER
 );
+CREATE VIEW record_keys AS
+ SELECT r.release_id,r.row_no,r.source,r.series,r.version,r.native_id,r.raw_name,r.name_key,
+ r.species_id,r.match_method,r.warning,a.decision,n.tax_id,n.index_version
+ FROM records r LEFT JOIN name_audit a ON r.name_key=a.name
+ LEFT JOIN ncbi_nodes n ON a.tax_id=n.tax_id AND a.decision IN ('both','ncbi')
+ ORDER BY r.release_id,r.row_no;
 CREATE VIEW candidate_audit AS SELECT a.*,c.genus,c.evidence_rows,
  CASE WHEN a.tax_id IS NOT NULL THEN 'https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id='||a.tax_id END AS ncbi_url,
  (SELECT group_concat(e.senior,' | ') FROM name_evidence e WHERE e.name=a.name AND e.status='synonym') AS reported_senior,
@@ -115,9 +129,13 @@ def audit(db, directory):
     """One explicit decision per spelling. Never create species IDs or aliases."""
     nodes(db, directory / "nodes.tsv")
     evidence(db, directory / "references.tsv")
+    # Keep provisional labels in ncbi_nodes without treating them as binomials.
+    db.create_function("canonical_binomial", 1, binomial, deterministic=True)
     db.execute("""INSERT INTO name_audit
     WITH pool AS (
       SELECT name FROM candidate_names UNION SELECT name FROM names
+      UNION SELECT name FROM name_evidence
+      UNION SELECT name FROM ncbi_nodes WHERE rank='species' AND canonical_binomial(name)=name
       UNION SELECT name_key FROM records WHERE name_key IS NOT NULL
     ), hits AS (
       SELECT name,status,subfamily,NULL AS tax_id FROM name_evidence

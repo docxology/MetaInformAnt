@@ -1,6 +1,6 @@
 # Ant biology
 
-[Audit species names and cross-domain coverage](docs/taxonomy.md) using taxonomy snapshots, within-genus comparisons and subfamily validation.
+[Audit species names and cross-domain coverage](docs/taxonomy.md) using taxonomy snapshots, within-genus comparisons and subfamily validation. [Stage public releases](docs/registry.md#stage-public-releases-together) and [measure NCBI name coverage](docs/taxonomy.md#reference-catalogue-and-ncbi-coverage) across held-out genera.
 
 [Review candidate names and compare reference assemblies](docs/assembly.md) with separate taxonomic and assembly records.
 

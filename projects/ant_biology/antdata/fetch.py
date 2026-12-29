@@ -4,6 +4,8 @@ import hashlib
 import json
 import os
 import tempfile
+import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -31,7 +33,7 @@ def request(session, source, url):
         if (
             parts.scheme != "https"
             or parts.hostname not in HOSTS[source]
-            or parts.username
+            or parts.username is not None
             or parts.port not in {None, 443}
         ):
             raise ValueError("Unexpected provider host. Inspect the publisher link and import a verified local export.")
@@ -40,15 +42,25 @@ def request(session, source, url):
             url = urljoin(url, response.headers["Location"])
             response.close()
             continue
-        response.raise_for_status()
+        if response.status_code != 200:
+            response.close()
+            response.raise_for_status()
+            raise ValueError("Expected a complete HTTP 200 response")
         return response
     raise ValueError("Too many redirects")
 
 
 def archive_url(metadata):
-    if metadata.get("key") != GBIF_DATASET:
+    if not isinstance(metadata, dict) or metadata.get("key") != GBIF_DATASET:
         raise ValueError("Unexpected GBIF dataset")
-    urls = [e["url"] for e in metadata["endpoints"] if e["type"] == "DWC_ARCHIVE"]
+    endpoints = metadata.get("endpoints")
+    if not isinstance(endpoints, list):
+        raise ValueError("Missing GBIF endpoints")
+    urls = [
+        e["url"]
+        for e in endpoints
+        if isinstance(e, dict) and e.get("type") == "DWC_ARCHIVE" and isinstance(e.get("url"), str)
+    ]
     if len(urls) != 1:
         raise ValueError("No unique public Darwin Core endpoint. Use a local AntWeb archive.")
     return urls[0]
@@ -75,17 +87,13 @@ def fetch(source, directory):
                         raise ValueError("Download exceeds 8 GiB")
                     sha.update(block)
                     handle.write(block)
-            with path.open("rb") as handle:
-                start = handle.read(1024).lstrip().lower()
-            if not start or "html" in response.headers.get("Content-Type", "").lower() or start.startswith(b"<"):
-                raise ValueError("Expected data, got an empty or HTML response")
+            validate_payload(source, path, response.headers.get("Content-Type", ""))
             suffix = ".txt" if source == "antwiki" else ".zip"
-            if suffix == ".zip" and not start.startswith(b"pk"):
-                raise ValueError("Expected a ZIP archive")
             target = directory / (source + "-" + sha.hexdigest() + suffix)
             os.replace(path, target)
             metadata = {
                 "source": source,
+                "retrieved": datetime.now(timezone.utc).isoformat(),
                 "url": response.url.split("?")[0],
                 "sha256": sha.hexdigest(),
                 "bytes": size,
@@ -96,3 +104,64 @@ def fetch(source, directory):
             receipt.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
             os.replace(receipt, target.with_suffix(suffix + ".json"))
             return target
+
+
+def validate_payload(source, path, content_type=""):
+    """Reject error pages and broken archive directories before publishing raw files."""
+    with path.open("rb") as f:
+        start = f.read(8192)
+    body = start.removeprefix(b"\xef\xbb\xbf").strip().lower()
+    if not body or "html" in content_type.lower() or body.startswith((b"<", b"{", b"[")):
+        raise ValueError("Expected tabular data or an archive")
+    if source == "antwiki":
+        if start.startswith((b"\xff\xfe", b"\xfe\xff")):
+            body = start.decode("utf-16", errors="ignore").strip().encode()
+        if body.startswith(b"<") or b"\n" not in body or not any(c in body for c in (b"\t", b",", b";")):
+            raise ValueError("Expected a delimited checklist")
+        return
+    with zipfile.ZipFile(path) as z:
+        if not any(
+            not f.is_dir() and f.file_size > 0 and f.filename.lower().endswith((".txt", ".tsv", ".csv"))
+            for f in z.infolist()
+        ):
+            raise ValueError("Archive has no nonempty data table")
+
+
+def failure_reason(error):
+    """Use stable failure categories without copying request headers or private URLs."""
+    if isinstance(error, requests.exceptions.ProxyError):
+        return "proxy_denied" if "403" in str(error) else "proxy_error"
+    if isinstance(error, requests.exceptions.HTTPError) and error.response is not None:
+        return f"http_{error.response.status_code}"
+    if isinstance(error, requests.exceptions.Timeout):
+        return "timeout"
+    if isinstance(error, requests.exceptions.SSLError):
+        return "tls_error"
+    if isinstance(error, requests.exceptions.ConnectionError):
+        return "connection_error"
+    if isinstance(error, (ValueError, zipfile.BadZipFile)):
+        return "invalid_response"
+    return "transfer_error"
+
+
+def acquire(directory):
+    """Attempt every configured public source and keep receipts even for partial runs."""
+    directory.mkdir(parents=True, exist_ok=False)
+    report = {
+        "started": datetime.now(timezone.utc).isoformat(),
+        "public_complete": False,
+        "providers": {"globalants": {"status": "authorized_local_export_required"}},
+    }
+    for source in URLS:
+        try:
+            path = fetch(source, directory)
+            row = json.loads(path.with_suffix(path.suffix + ".json").read_text(encoding="utf8"))
+            entry = dict(status="downloaded", file=path.name, sha256=row["sha256"], bytes=row["bytes"])
+        except (requests.RequestException, ValueError, zipfile.BadZipFile) as error:
+            entry = dict(status="failed", reason=failure_reason(error))
+        report["providers"][source] = entry
+        report["public_complete"] = all(report["providers"].get(s, {}).get("status") == "downloaded" for s in URLS)
+        temp = directory / "manifest.tmp"
+        temp.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
+        os.replace(temp, directory / "manifest.json")
+    return report

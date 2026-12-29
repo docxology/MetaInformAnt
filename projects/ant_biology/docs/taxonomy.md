@@ -67,3 +67,52 @@ Every systems snapshot includes `domain_readiness` for all unordered pairs of bi
 For at least 12 informative species in four genera, 1,999 permutations shuffle the second variable within each genus with seed 42. The two-sided Monte Carlo probability adds one to the extreme count and denominator. Benjamini–Hochberg adjustment covers all eligible pairs in that run. This exploratory screen assumes exchangeability within each genus and does not model shared study provenance or phylogenetic distance. See [Benjamini and Hochberg (1995)](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x).
 
 For a matched sensitivity analysis, run a model twice under distinct names with `"block": "matched_genus"` and `"block": "subfamily"`. Both settings require the taxonomy files and keep only unconflicted checklist or NCBI matches with known subfamily. The second holds out entire subfamilies. The default `genus` setting keeps the original cohort rules. See [model evaluation](evaluation.md) for support requirements, audit tables and tree-based analysis.
+
+## Reference catalogue and NCBI coverage
+
+The taxonomy snapshot includes every supplied evidence spelling and every NCBI species-rank name that passes the registry's canonical binomial check. Names absent from the candidate list still appear in `name_audit` and `catalog_inventory`. Neither table creates accepted species or aliases. The narrower `candidate_audit` always uses the candidate list as its denominator.
+
+| Table | Question |
+| --- | --- |
+| `catalog_inventory` | Which distinct spellings occur across the sources? Which are linked to project species? Is a spelling eligible for the coverage analysis? |
+| `checklist_coverage` | For each genus, how many spellings have matching NCBI names, checklist support or conflicts? |
+| `area_inventory` | How often is a geographic label attached to an unconflicted checklist entry? How many of these names have an NCBI match? |
+
+Area counts are distinct labels per listed name. A country and an overlapping island group may both be counted. Empty label lists are missing data. Comparison across areas is limited by incomplete checklists, overlapping units and uneven curation. Use specimen and survey records for geographic inference.
+
+### Estimate representation in the NCBI index
+
+With the files described above, add `--coverage-models` to a systems run.
+
+```sh
+b=output/private
+uv run --locked python -m antdata --db "$b/live.sqlite" systems "$b/coverage" --taxonomy "$b" --coverage-models
+```
+
+The outcome is one for an exact NCBI species match and zero for a checklist-only spelling. The cohort includes unconflicted listed names with a description year and at least one geographic label. Other catalogue names have explicit exclusion reasons. The response measures representation under this spelling in this index release. It cannot establish accepted status, genomic data availability or biological absence.
+
+The command compares training prevalence with three fixed MetaInformAnt logistic regressions using description year, log10 geographic label count and both predictors together. Each fold holds out whole genera. Predictors are centered and scaled using training rows only. Constant training columns use a scale of one. Up to ten grouped folds are used. A run needs 20 eligible names, five genera and at least five training examples per class in every fold. Otherwise the report explains why the comparison was skipped.
+
+Inspect `coverage_predictions` for one held-out probability per name and model. The fold parameters and training sizes are in `coverage_folds`. The Brier score in `coverage_scores` is the mean squared difference between a probability and the binary outcome. Lower is better. The genus score averages the within-genus scores with equal weight. Skill is one minus the ratio of the model Brier score to the prevalence baseline. Evaluate on new releases before inferring how these relationships change over time. Indexing delays, taxonomic revisions, incomplete sources and sampling practices may all contribute.
+
+## Join source records by identifier
+
+Each active source row has one entry in `record_keys` and its CSV export.
+Join to `records` on both `release_id` and `row_no` within the same snapshot.
+Keep the study's `species_id` for reviewed joins. For external lookups,
+`tax_id` and `index_version` identify one unconflicted NCBI species match
+to the normalized source spelling. A reviewed local alias may refer to a
+different concept in an external index. Never propagate a TaxID across aliases.
+A missing TaxID leaves the source row available for review. Inspect warnings
+and original citations before using any match.
+
+This query finds observations with an external name match awaiting local review.
+Record counts can include several measurements of one specimen or assembly.
+
+```sql
+SELECT k.name_key, k.index_version, k.tax_id, o.domain, count(*) AS rows_to_review
+FROM record_keys k JOIN observations o USING (release_id, row_no)
+WHERE k.species_id IS NULL AND k.tax_id IS NOT NULL
+GROUP BY k.name_key, k.index_version, k.tax_id, o.domain
+ORDER BY rows_to_review DESC, k.name_key, o.domain;
+```

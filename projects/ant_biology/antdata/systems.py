@@ -11,7 +11,7 @@ from metainformant.core import io
 from metainformant.ecology import species_richness
 from metainformant.networks.analysis.graph_core import create_network
 
-from . import contrasts, evaluation, taxonomy
+from . import contrasts, evaluation, representation, taxonomy
 from .domains import DOMAINS, SERVICES
 from .learning import SCHEMA, compare, summarize
 from .store import fingerprint
@@ -140,8 +140,11 @@ def readiness(db):
     db.execute("DROP TABLE temp.usable")
 
 
-def build(db, destination, pairs=None, models=None, *, taxonomy_directory=None):
+def build(db, destination, pairs=None, models=None, *, taxonomy_directory=None, coverage_models=False):
     """Copy the registry first so analytical results cannot race a refresh."""
+    if coverage_models and taxonomy_directory is None:
+        raise ValueError("Coverage models require taxonomy inputs")
+    coverage_status = "not_requested"
     if models is None:
         models = []
     if not isinstance(models, list):
@@ -158,11 +161,15 @@ def build(db, destination, pairs=None, models=None, *, taxonomy_directory=None):
             out.row_factory = sqlite3.Row
             db.backup(out)
             out.execute("PRAGMA foreign_keys=ON")
-            out.executescript(SCHEMA + CATALOG + evaluation.SCHEMA + contrasts.SCHEMA + taxonomy.SCHEMA)
+            out.executescript(
+                SCHEMA + CATALOG + evaluation.SCHEMA + contrasts.SCHEMA + taxonomy.SCHEMA + representation.SCHEMA
+            )
             used = {"core"}
             with out:
                 if taxonomy_directory is not None:
                     taxonomy.audit(out, taxonomy_directory)
+                    if coverage_models:
+                        coverage_status = representation.evaluate(out, used)
                 summarize(out, used)
                 compare(out, [] if pairs is None else pairs, used)
                 contrasts.screen(out)
@@ -190,7 +197,11 @@ def build(db, destination, pairs=None, models=None, *, taxonomy_directory=None):
                 or out.execute("PRAGMA foreign_key_check").fetchone()
             ):
                 raise ValueError("Invalid database")
-            for table in TABLES + evaluation.TABLES + (taxonomy.TABLES if taxonomy_directory is not None else ()):
+            for table in (
+                TABLES
+                + evaluation.TABLES
+                + (taxonomy.TABLES + representation.TABLES if taxonomy_directory is not None else ())
+            ):
                 cur = out.execute(f"SELECT * FROM {table}")
                 with (stage / (table + ".csv")).open("w", encoding="utf-8", newline="") as handle:
                     writer = csv.writer(handle)
@@ -200,6 +211,8 @@ def build(db, destination, pairs=None, models=None, *, taxonomy_directory=None):
                 "species_with_observations": species,
                 "species_domain_links": len(edges),
                 "methods": sorted(used),
+                "catalog_names": out.execute("SELECT count(*) FROM name_audit").fetchone()[0],
+                "coverage_models": coverage_status,
                 "taxonomy_checked": out.execute("SELECT count(*) FROM candidate_audit").fetchone()[0],
                 "within_genus_pairs": out.execute(
                     "SELECT count(*) FROM within_genera WHERE status='screened'"

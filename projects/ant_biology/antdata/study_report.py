@@ -41,6 +41,40 @@ th{color:white;background:#225448}td:first-child{font-weight:550}tbody tr:nth-ch
     rows = db.execute("""SELECT module,matched_species,numeric_rows,category_rows,accession_rows,unresolved_rows
       FROM module_inventory WHERE role='domain' ORDER BY matched_species DESC,module""")
     parts.append(table(["Domain", "Species", "Numeric", "Category", "Accessions", "Unresolved"], rows))
+    if summary["catalog_names"]:
+        parts.append(f"""<h2>Reference catalogue</h2>
+        <p>{summary["catalog_names"]:,} distinct scientific name spellings across the registry, candidate list,
+        reference tables and binomial NCBI species labels. These include historical and disputed names.
+        The checklist remains unchanged.</p>""")
+        parts.append(
+            table(
+                ["Decision", "Names", "Registered"],
+                db.execute("""SELECT decision,count(*),count(species_id)
+                FROM name_audit GROUP BY decision ORDER BY count(*) DESC,decision"""),
+            )
+        )
+        parts.append("""<details><summary>Geographic labels</summary><p>Most frequent labels across unconflicted
+        checklist entries. Overlapping areas, incomplete indexing and editorial choices limit interpretation.
+        Counts cannot establish regional species richness.</p>""")
+        parts.append(
+            table(
+                ["Label", "Listed names", "Genera", "NCBI matches"], db.execute("SELECT * FROM area_inventory LIMIT 20")
+            )
+        )
+        parts.append("</details>")
+    if summary["coverage_models"] == "evaluated":
+        parts.append("""<h2>Which checklist names appear in NCBI?</h2>
+        <p>Models estimate an exact spelling match at species rank. Each genus is held out once. The baseline is
+        the training match rate. Smaller Brier scores mean better probability predictions. Genus Brier weights
+        genera equally. The outcome concerns database representation and does not establish name validity or genomic coverage.</p>""")
+        parts.append(
+            table(
+                ["Model", "Names", "Genera", "Folds", "Brier", "Genus Brier", "Skill"],
+                db.execute("SELECT * FROM coverage_scores ORDER BY rowid"),
+            )
+        )
+    elif summary["coverage_models"] != "not_requested":
+        parts.append("<p>Coverage analysis skipped · " + escape(summary["coverage_models"].replace("_", " ")) + "</p>")
     if summary["taxonomy_checked"]:
         parts.append("""<h2>Candidate name audit</h2><p>Both means an exact NCBI species name and a listed checklist name.
         An index page alone provides a lead for review. Missing evidence can reflect incomplete source coverage.

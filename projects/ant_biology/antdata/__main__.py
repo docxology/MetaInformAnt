@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .benchmark import benchmark, systems_benchmark
 from .export import export
-from .fetch import URLS, fetch
+from .fetch import URLS, acquire, fetch
 from .files import table
 from .sources import SOURCES
 from .store import alias, batch, connect, ingest, lookup, summary
@@ -42,6 +42,9 @@ def parser():
     cmd = commands.add_parser("genark", help="Normalize a curated assembly summary TSV")
     cmd.add_argument("file", type=Path)
     cmd.add_argument("directory", type=Path)
+    commands.add_parser("acquire", help="Stage the three public releases in a fresh directory").add_argument(
+        "directory", type=Path
+    )
     cmd = commands.add_parser("fetch", help="Download one public release, without importing")
     cmd.add_argument("source", choices=URLS)
     cmd.add_argument("--directory", type=Path, default=OUTPUT / "raw")
@@ -72,6 +75,7 @@ def parser():
     cmd.add_argument("--format", choices=["csv", "parquet"], default="parquet")
     cmd = commands.add_parser("systems", help="Create a private cross-domain evidence snapshot")
     cmd.add_argument("directory", type=Path)
+    cmd.add_argument("--coverage-models", action="store_true", help="Compare exact NCBI matches across held-out genera")
     cmd.add_argument("--taxonomy", type=Path, help="Directory containing nodes.tsv and references.tsv")
     cmd.add_argument("--models", type=Path, help="JSON array of genus-held-out evaluations")
     cmd.add_argument("--pairs", type=Path, help="JSON array of feature pairs to compare")
@@ -97,6 +101,8 @@ def run(args):
         from .genark import convert
 
         return convert(args.file, args.directory)
+    if cmd == "acquire":
+        return acquire(args.directory)
     if cmd == "fetch":
         return str(fetch(args.source, args.directory))
     if cmd in ("inspect", "load"):
@@ -139,6 +145,7 @@ def run(args):
                 json.loads(args.pairs.read_text(encoding="utf-8")) if args.pairs else None,
                 json.loads(args.models.read_text(encoding="utf-8")) if args.models else None,
                 taxonomy_directory=args.taxonomy,
+                coverage_models=args.coverage_models,
             )
         if cmd == "export":
             return export(db, args.directory, args.format)
@@ -167,6 +174,9 @@ if __name__ == "__main__":
     cli = parser()
     args = cli.parse_args()
     try:
-        print(json.dumps(run(args), ensure_ascii=False, indent=2))
+        result = run(args)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        if args.command == "acquire" and not result["public_complete"]:
+            cli.exit(1, "Incomplete public acquisition. See manifest.json.\n")
     except Exception as error:
         cli.exit(1, f"{type(error).__name__}: {error}\n")

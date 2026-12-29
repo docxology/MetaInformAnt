@@ -26,6 +26,18 @@ Without `--db`, commands use `output/registry/ants.sqlite`. Use a separate datab
 | `globalants` and `assemblages` | Approved [GlobalAnts](https://globalants.org/AntsDB/Entry) trait and site exports | Follow the [data request and intellectual property guidelines](https://globalants.org/static/intellectual-property-guidelines-for-the-global-ants-database.pdf) even for public data. Specify the project, team, fields and use. Obtain any additional contributor permissions for restricted data and redistribution. Record the approval scope without secrets in `--rights`. |
 | `atlas` | [Local register](../data/evidence.tsv) | Keep family and genus studies at their original rank. |
 
+### Stage public releases together
+
+Run the following command with a fresh destination to attempt the three public sources independently.
+
+```sh
+uv run --locked python -m antdata acquire output/private/releases-01
+```
+
+The command writes `manifest.json` after each provider, preserves successful files on partial failure and exits with status 1 if any public source failed. A failure category such as `proxy_denied` records the observed transfer problem without copying credentials or request headers. GlobalAnts remains a separate authorized local import. The command never activates a release or changes network settings.
+
+The client rejects partial HTTP responses, obvious error pages and archives without a nonempty delimited table. This screening cannot establish completeness, correct fields or licensing. Check the provider receipt, archive and row counts before using the batch importer. Use the individual commands below to retry a failed provider.
+
 ### Retrieve public files
 
 Only `fetch` makes provider requests. Each command attempts a single public bulk release. No login or crawling is required. The downloader tries the AntWiki file redirect, the AntWeb Darwin Core Archive endpoint listed in GBIF metadata and the GABI 1.0 ZIP respectively. The current deployment could not reach these bulk endpoints. Confirm live availability, schema, terms and record counts before production use. In particular, publisher redirects and column names can change.
