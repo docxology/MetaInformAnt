@@ -11,7 +11,7 @@ Command-line helpers for Package workflows. Scripts should remain thin wrappers 
 - [generate_custom_summary.py](generate_custom_summary.py)
 - [install_linux_deps.sh](install_linux_deps.sh)
 - [verify_amalgkit_runtime.py](verify_amalgkit_runtime.py)
-- [release.sh](release.sh)
+- [release.sh](release.sh) and [release metadata checks](release_metadata.py)
 - [setup.sh](setup.sh)
 - [summarize_status.py](summarize_status.py)
 - [test.sh](test.sh)

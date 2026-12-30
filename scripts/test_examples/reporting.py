@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import time
 import xml.etree.ElementTree as ET
+from html import escape
 from pathlib import Path
 from typing import Any, Dict, List
 from xml.dom import minidom
@@ -46,6 +47,14 @@ def generate_junit_xml(results: Dict[str, Any], output_dir: Path) -> None:
     testsuite.set("tests", str(results["summary"]["total"]))
     testsuite.set("failures", str(results["summary"]["failed"] + results["summary"]["error"]))
     testsuite.set("time", str(results["summary"]["total_execution_time"]))
+
+    if results.get("error"):
+        # Report a runner failure separately from the number of examples discovered.
+        for node in (testsuites, testsuite):
+            node.set("tests", str(results["summary"]["total"] + 1))
+            node.set("errors", "1")
+        discovery = ET.SubElement(testsuite, "testcase", name="discovery", classname="examples")
+        ET.SubElement(discovery, "error", message=results["error"])
 
     # Add test cases
     for result in results["results"]:
@@ -138,6 +147,9 @@ def generate_html_report(results: Dict[str, Any], output_dir: Path) -> None:
         f'                <p><strong>Execution Time:</strong> {summary["total_execution_time"]:.2f}s</p>',
         f'                <p><strong>Parallel Execution:</strong> {results.get("parallel_execution", False)}</p>',
     ]
+
+    if results.get("error"):
+        html_parts.append(f'<p class="result-error">{escape(results["error"])}</p>')
 
     if results.get("parallel_execution"):
         html_parts.append(f'                <p><strong>Workers:</strong> {results.get("max_workers", "N/A")}</p>')
@@ -324,6 +336,6 @@ def print_summary(results: Dict[str, Any]) -> None:
     print(f"Failed: {summary['failed']}")
     print(f"Errors: {summary['error']}")
     print(f"Timeouts: {summary['timeout']}")
-    print(".1f")
-    print(".1f")
+    print(f"Success rate: {summary['success_rate']:.1%}")
+    print(f"Execution time: {summary['total_execution_time']:.1f}s")
     print("=" * 60)

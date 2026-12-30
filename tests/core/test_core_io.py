@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import functools
+import gzip
 import http.server
 import stat
 import tempfile
 import threading
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -289,7 +291,7 @@ class TestIOEdgeCases:
 
         result = list(io.read_delimited(csv_file))
         assert len(result) == 2
-        # csv.DictReader returns None for missing values, our wrapper converts to ""
+        # Explicitly empty fields stay empty strings.
         assert result[0]["b"] == ""
         assert result[1]["a"] == ""
         assert result[1]["c"] == ""
@@ -408,6 +410,74 @@ class TestIOEdgeCases:
         except ImportError:
             pytest.skip("PyYAML not available")
 
+    @pytest.mark.parametrize("kind", ["jsonl", "csv"])
+    @pytest.mark.parametrize("compressed", [False, True])
+    @pytest.mark.parametrize("interrupt", [False, True])
+    def test_interleaved_atomic_row_writers(self, tmp_path: Path, kind: str, compressed: bool, interrupt: bool) -> None:
+        from metainformant.core.utils.errors import IOError as CoreIOError
+
+        write = io.write_jsonl if kind == "jsonl" else io.write_delimited
+        read = io.read_jsonl if kind == "jsonl" else io.read_delimited
+        path = tmp_path / (f"rows.{kind}" + (".gz" if compressed else ""))
+        sibling = path.with_name(path.name + ".tmp")
+        sibling.write_bytes(b"keep me")
+        inner = [{"id": "2"}]
+        outer = [{"id": "1"}, {"id": "3"}]
+
+        def rows() -> Iterator[dict[str, str]]:
+            yield outer[0]
+            write(inner, path)
+            assert list(read(path)) == inner
+            if interrupt:
+                raise RuntimeError("interrupted")
+            yield outer[1]
+
+        if interrupt:
+            with pytest.raises(CoreIOError, match="interrupted"):
+                write(rows(), path)
+            assert list(read(path)) == inner
+        else:
+            write(rows(), path)
+            assert list(read(path)) == outer
+
+        assert sibling.read_bytes() == b"keep me"
+        assert set(tmp_path.iterdir()) == {path, sibling}
+
+    @pytest.mark.parametrize("atomic", [False, True])
+    @pytest.mark.parametrize(("suffix", "delimiter"), [("csv", ","), ("tsv", "\t")])
+    @pytest.mark.parametrize("empty", [False, True])
+    def test_delimited_gzip_round_trip(
+        self, tmp_path: Path, atomic: bool, suffix: str, delimiter: str, empty: bool
+    ) -> None:
+        path = tmp_path / f"rows.{suffix}.gz"
+        sibling = path.with_name(path.name + ".tmp")
+        sibling.write_text("unrelated")
+        rows = [] if empty else [{"id": "1", "label": "café,\tfield\ncontinued"}]
+        io.write_delimited(iter(rows), path, delimiter=delimiter, atomic=atomic)
+        data = path.read_bytes()
+        assert data.startswith(b"\x1f\x8b")
+        assert bool(gzip.decompress(data)) == bool(rows)
+        assert list(io.read_delimited(path, delimiter=delimiter)) == rows
+        assert sibling.read_text() == "unrelated"
+        assert set(tmp_path.iterdir()) == {path, sibling}
+
+    @pytest.mark.parametrize(
+        ("content", "reason", "line"),
+        [("a,a\n", "duplicate", 1), ("a,b\n\n1,2,3\n", "surplus", 3), ('a,b\n"x\ny",2,3\n', "surplus", 3)],
+    )
+    def test_delimited_rejects_ambiguous_records(self, tmp_path: Path, content: str, reason: str, line: int) -> None:
+        from metainformant.core.utils.errors import IOError as CoreIOError
+
+        path = tmp_path / "ambiguous.csv"
+        path.write_text(content)
+        with pytest.raises(CoreIOError, match=rf"ambiguous\.csv.*{reason}.*line {line}"):
+            list(io.read_delimited(path))
+
+    def test_delimited_pads_short_rows_and_skips_blank_lines(self, tmp_path: Path) -> None:
+        path = tmp_path / "short.csv"
+        path.write_text('a,b,c\n\n"x,y",z\n')
+        assert list(io.read_delimited(path)) == [{"a": "x,y", "b": "z", "c": ""}]
+
     def test_atomic_write_json(self, tmp_path: Path) -> None:
         """Test atomic write leaves no temp files on success."""
         json_file = tmp_path / "atomic.json"
@@ -434,20 +504,39 @@ class TestIOEdgeCases:
         assert not json_file.exists()
         assert not json_file.with_suffix(".json.tmp").exists()
 
-    def test_atomic_delimited_failure_leaves_no_temp_file(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("suffix", [".csv", ".csv.gz"])
+    @pytest.mark.parametrize(("atomic", "failure"), [(False, "producer"), (False, "header"), (True, "mid-write")])
+    def test_delimited_failure_preserves_destination(
+        self, tmp_path: Path, suffix: str, atomic: bool, failure: str
+    ) -> None:
         from metainformant.core.io.errors import IOError as CoreIOError
 
-        csv_file = tmp_path / "doomed.csv"
+        csv_file = tmp_path / f"doomed{suffix}"
+        if not atomic:
+            csv_file.write_bytes(b"previous contents")
 
         class BadRow(dict):
+            def keys(self):
+                raise RuntimeError("header")
+
             def get(self, key, default=None):
                 raise RuntimeError("exploded mid-write")
 
-        with pytest.raises(CoreIOError):
-            io.write_delimited([{"a": 1}, BadRow(a=2)], csv_file, atomic=True)
+        def rows() -> Iterator[dict[str, int]]:
+            if failure == "producer":
+                raise RuntimeError("producer")
+            if failure == "header":
+                yield BadRow(a=1)
+            yield {"a": 1}
+            yield BadRow(a=2)
 
-        assert not csv_file.exists()
-        assert not csv_file.with_suffix(".csv.tmp").exists()
+        with pytest.raises(CoreIOError, match=failure):
+            io.write_delimited(rows(), csv_file, atomic=atomic)
+        if atomic:
+            assert not csv_file.exists()
+        else:
+            assert csv_file.read_bytes() == b"previous contents"
+        assert set(tmp_path.iterdir()) == (set() if atomic else {csv_file})
 
     @pytest.mark.parametrize("suffix", [".json", ".json.gz"])
     @pytest.mark.parametrize("serialization_fails", [False, True])

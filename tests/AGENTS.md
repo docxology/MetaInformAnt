@@ -5,7 +5,7 @@ Test suite agent context for METAINFORMANT's comprehensive testing infrastructur
 
 ## Directory Structure
 - `conftest.py` - pytest fixtures and shared test configuration
-- `conftest_examples.py` - fixtures for example validation tests
+- `other/test_examples.py` - example validation tests
 - `utils.py` - shared test utilities and helper functions
 - `data/` - test data fixtures organized by module
 - `<domain>/` - domain-specific test modules, such as `core/`, `dna/`, `rna/`, and `gwas/`
@@ -73,6 +73,6 @@ bash scripts/package/test.sh --pattern "test_rna_*"
 ```
 
 ## Key Files
-- `REAL_IMPLEMENTATION_POLICY.md` - Detailed policy documentation
+- `REAL_IMPLEMENTATION_TESTING_POLICY.md` - Detailed policy documentation
 - `README.md` - Test suite overview
 - `README_tests.md` - Additional test guidelines

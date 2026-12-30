@@ -71,14 +71,16 @@ def make_de_matrix(
     """Expression matrix with known differentially expressed genes.
 
     Group 0 (first half of cells) is baseline; group 1 (second half) has
-    elevated expression in the first ``n_de_genes`` genes.
+    elevated expression in the first ``n_de_genes`` genes. The second group
+    includes the extra row when the row count is odd.
     """
     rng = np.random.RandomState(seed)
     half = n_cells // 2
     gene_names = [f"gene_{i}" for i in range(n_genes)]
     matrix = rng.exponential(1.0, size=(n_cells, n_genes))
-    matrix[half:, :n_de_genes] += rng.exponential(5.0, size=(half, n_de_genes))
-    groups = [0] * half + [1] * half
+    block = matrix[half:, :n_de_genes]
+    block += rng.exponential(5.0, size=block.shape)
+    groups = [0] * half + [1] * (n_cells - half)
     return matrix.tolist(), groups, gene_names
 
 

@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from metainformant.core.data.validation import validate_path_within, validate_range, validate_schema
+from metainformant.core.data.validation import validate_path_within, validate_range, validate_schema, validate_type
 from metainformant.core.execution import parallel
 from metainformant.core.execution.workflow import BaseWorkflowOrchestrator, WorkflowStep
 from metainformant.core.io.atomic import atomic_replace, atomic_write, safe_write_bytes, safe_write_text
@@ -43,6 +43,8 @@ from metainformant.core.io.checksums import (
 from metainformant.core.io.paths import is_safe_path, is_within, sanitize_filename
 from metainformant.core.utils import optional_deps
 from metainformant.core.utils.errors import ValidationError
+from metainformant.core.utils.newick import from_newick
+from metainformant.core.utils.text import truncate_text
 
 # ---------------------------------------------------------------------------
 # core.io.atomic -- atomic write interruption semantics
@@ -249,6 +251,27 @@ class TestPathContainment:
 
 
 class TestValidationContracts:
+    @pytest.mark.parametrize(("lower", "upper"), [(0, 1), (None, 1), (0, None), (None, None)])
+    def test_range_rejects_nan(self, lower: int | None, upper: int | None) -> None:
+        with pytest.raises(ValidationError, match="probability.*NaN"):
+            validate_range(float("nan"), lower, upper, "probability")
+
+    @pytest.mark.parametrize(("lower", "upper"), [(float("nan"), 1), (0, float("nan"))])
+    def test_range_rejects_nan_limits(self, lower: float, upper: float) -> None:
+        with pytest.raises(ValidationError, match="NaN"):
+            validate_range(0.5, lower, upper)
+
+    @pytest.mark.parametrize("value", [True, False])
+    def test_bool_must_be_explicit_in_numeric_fields(self, value: bool) -> None:
+        for numeric in (int, (int, float)):
+            with pytest.raises(ValidationError, match="threshold"):
+                validate_type(value, numeric, "threshold")
+            with pytest.raises(ValidationError, match=r"data\.count"):
+                validate_schema({"count": value}, {"count": numeric})
+        validate_type(value, bool)
+        validate_type(value, (int, float, bool))
+        validate_schema({"active": value}, {"active": bool})
+
     def test_validate_range_bounds_are_inclusive(self) -> None:
         validate_range(0.0, min_val=0.0, max_val=1.0, name="probability")
         validate_range(1.0, min_val=0.0, max_val=1.0, name="probability")
@@ -498,3 +521,23 @@ class TestWorkflowStateTransitions:
         # Topological constraint: dependencies precede dependents.
         order = result["execution_order"]
         assert order.index("download") < order.index("qc") < order.index("quantify")
+
+
+@pytest.mark.parametrize("length", ["", "garbage", "nan", "inf", "-inf", "1e999"])
+@pytest.mark.parametrize("tree", ["(a:1,b:{});", "(a,b):{};", "(a,(b,c)x:{});"])
+def test_newick_requires_finite_explicit_lengths(tree: str, length: str) -> None:
+    with pytest.raises(ValueError, match="branch length"):
+        from_newick(tree.format(length))
+
+
+def test_newick_omitted_length_defaults_to_zero() -> None:
+    assert from_newick("(a,b:2e-2)root;")["root"] == {"a": 0.0, "b": 0.02}
+
+
+@pytest.mark.parametrize(
+    ("limit", "suffix", "expected"),
+    [(0, "...", ""), (2, "...", ".."), (3, "...", "..."), (4, "→", "hel→"), (2, "", "he")],
+)
+def test_truncate_text_respects_suffix_budget(limit: int, suffix: str, expected: str) -> None:
+    assert truncate_text("hello", limit, suffix) == expected
+    assert truncate_text("hi", 2, suffix) == "hi"

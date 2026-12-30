@@ -7,7 +7,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version: [SemV
 
 ## [Unreleased]
 
-> _(Changes staged for the next release)_
+### Fixed
+
+- Clarified that `min_sample_count` counts non-null values per row, including metadata.
+- PCA now fills gaps in partially observed columns with their means and
+  reports unusable input separately from explained variance.
+- Documented the actual method outputs, dependency resolution, version scheme
+  and default dataset sizes. The rerun test now checks that the processed
+  file is left intact.
 
 ---
 

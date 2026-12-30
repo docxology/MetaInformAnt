@@ -96,16 +96,7 @@ def main() -> int:
     # =========================================================================
     print("\n--- 1. DATA GENERATION ---")
 
-    # Delete cached files so they regenerate with drones
-    for f in [
-        output_base / "variants" / "amellifera_population.vcf",
-        output_base / "phenotypes" / "varroa_resistance.tsv",
-        output_base / "metadata" / "sample_metadata.tsv",
-    ]:
-        if f.exists():
-            f.unlink()
-            print(f"  Deleted cached: {f.name}")
-
+    # Let each generator handle its own cache and the explicit regeneration flag.
     from metainformant.gwas.workflow.amellifera_pipeline import (
         download_genome_annotation,
         generate_metadata,

@@ -14,6 +14,7 @@ RELEASE_TYPE="patch"
 DRY_RUN=false
 SKIP_TESTS=false
 SKIP_BUILD=false
+WHEEL_FILE=""
 SKIP_DOCS=false
 CREATE_TAG=false
 PUSH_CHANGES=false
@@ -46,8 +47,8 @@ Examples:
 
 Release Process:
 1. Validate current state (clean git, tests pass)
-2. Bump version in pyproject.toml
-3. Update changelog
+2. Validate release metadata and move unreleased notes under the new heading
+3. Update the package, citation, CodeMeta, project version and lockfile
 4. Run tests and build validation
 5. Build packages and documentation
 6. Create git tag (optional)
@@ -139,7 +140,11 @@ if [[ -n "${SPECIFIC_VERSION:-}" ]]; then
     NEW_VERSION="$SPECIFIC_VERSION"
     print_status "INFO" "Using specific version: $NEW_VERSION"
 else
-    # Parse current version and bump
+    # Automatic bumps operate on stable MAJOR.MINOR.PATCH versions.
+    if [[ ! "$CURRENT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        print_status "ERROR" "Specify the next version explicitly for $CURRENT_VERSION"
+        exit 1
+    fi
     IFS='.' read -ra VERSION_PARTS <<< "$CURRENT_VERSION"
     case "$RELEASE_TYPE" in
         "major")
@@ -159,29 +164,14 @@ else
     print_status "INFO" "Bumping $RELEASE_TYPE version: $CURRENT_VERSION → $NEW_VERSION"
 fi
 
-# Update version in pyproject.toml
-if [[ "$DRY_RUN" != "true" ]]; then
-    print_status "INFO" "Updating version in pyproject.toml..."
-    sed -i.bak "s/version = \"$CURRENT_VERSION\"/version = \"$NEW_VERSION\"/" pyproject.toml
-    rm pyproject.toml.bak
-else
-    print_status "INFO" "[DRY RUN] Would update version in pyproject.toml: $CURRENT_VERSION → $NEW_VERSION"
+# Validate the complete change before replacing any version source.
+metadata=(uv run --frozen --no-sync python "$SCRIPT_DIR/release_metadata.py" prepare "$NEW_VERSION")
+if [[ "$DRY_RUN" == "true" ]]; then
+    "${metadata[@]}" --dry-run
+    print_status "INFO" "[DRY RUN] Validated metadata for $NEW_VERSION. No files changed."
+    exit 0
 fi
-
-# Update changelog
-if [[ -f "CHANGELOG.md" ]]; then
-    print_status "INFO" "Updating changelog..."
-    if [[ "$DRY_RUN" != "true" ]]; then
-        # Add new version entry to changelog
-        TODAY=$(date +%Y-%m-%d)
-        sed -i.bak "1a ## [$NEW_VERSION] - $TODAY\n\n### Added\n- Release preparation improvements\n\n### Changed\n- Version bumped to $NEW_VERSION\n\n" CHANGELOG.md
-        rm CHANGELOG.md.bak
-    else
-        print_status "INFO" "[DRY RUN] Would update CHANGELOG.md with version $NEW_VERSION"
-    fi
-else
-    print_status "WARNING" "CHANGELOG.md not found, skipping changelog update"
-fi
+"${metadata[@]}"
 
 # Run tests
 if [[ "$SKIP_TESTS" != "true" ]]; then
@@ -231,10 +221,10 @@ else
 fi
 
 # Test package installation
-if [[ -d "dist/" ]] && compgen -G "dist/*.whl" >/dev/null 2>&1; then
+if [[ "$SKIP_BUILD" != "true" ]] || compgen -G "dist/*.whl" >/dev/null 2>&1; then
     print_status "INFO" "Testing package installation..."
-    WHEEL_FILE=$(ls dist/*.whl | head -1)
-    if ! test_package_installation "$WHEEL_FILE"; then
+    WHEEL_FILE=$(select_release_wheel "$NEW_VERSION")
+    if ! test_package_installation "$WHEEL_FILE" "$NEW_VERSION"; then
         print_status "ERROR" "Package installation test failed"
         exit 1
     fi
@@ -244,7 +234,7 @@ fi
 # Commit changes
 if [[ "$DRY_RUN" != "true" ]]; then
     print_status "INFO" "Committing release changes..."
-    git add pyproject.toml CHANGELOG.md
+    git add pyproject.toml uv.lock src/metainformant/__init__.py CITATION.cff codemeta.json CHANGELOG.md
     git commit -m "Release $NEW_VERSION
 
 - Bump version to $NEW_VERSION
@@ -294,7 +284,11 @@ fi
 
 echo "Next steps:"
 echo "1. Review changes: git log --oneline -5"
-echo "2. Test manually: uv pip install dist/metainformant-*.whl"
+if [[ -n "$WHEEL_FILE" ]]; then
+    echo "2. Test manually: uv pip install $WHEEL_FILE"
+else
+    echo "2. Build and test a wheel for $NEW_VERSION"
+fi
 echo "3. Create GitHub release with tag v$NEW_VERSION"
 if [[ "$PUSH_CHANGES" != "true" ]]; then
     echo "4. Push changes: git push origin main && git push origin v$NEW_VERSION"

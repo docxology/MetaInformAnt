@@ -3,16 +3,7 @@ name: Release
 on:
   release:
     types: [published]
-  workflow_dispatch:
-    inputs:
-      release_type:
-        description: 'Release type'
-        required: true
-        default: 'test'
-        type: choice
-        options:
-          - test
-          - production
+  workflow_dispatch: {}  # Manual builds publish to TestPyPI only.
 
 env:
   PYTHONUNBUFFERED: 1
@@ -25,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.get_version.outputs.version }}
-      is_prerelease: ${{ steps.get_version.outputs.is_prerelease }}
+      target: ${{ steps.get_version.outputs.target }}
 
     steps:
     - name: Checkout code
@@ -41,19 +32,7 @@ jobs:
 
     - name: Get version info
       id: get_version
-      run: |
-        # Extract version from pyproject.toml
-        VERSION=$(grep '^version = ' pyproject.toml | sed 's/version = "\(.*\)"/\1/')
-        echo "version=$VERSION" >> $GITHUB_OUTPUT
-
-        # Check if prerelease (contains alpha, beta, rc)
-        if [[ "$VERSION" =~ (alpha|beta|rc) ]]; then
-          echo "is_prerelease=true" >> $GITHUB_OUTPUT
-        else
-          echo "is_prerelease=false" >> $GITHUB_OUTPUT
-        fi
-
-        echo "Version: $VERSION"
+      run: uv run --no-project --python 3.14 --with packaging==26.3 python scripts/package/release_metadata.py route
 
   build-release:
     runs-on: ubuntu-latest
@@ -180,7 +159,7 @@ jobs:
   publish-test:
     runs-on: ubuntu-latest
     needs: [release-validation, build-release, install-smoke]
-    if: github.event.inputs.release_type == 'test' || needs.release-validation.outputs.is_prerelease == 'true'
+    if: needs.release-validation.outputs.target == 'test'
 
     steps:
     - name: Download build artifacts
@@ -188,6 +167,11 @@ jobs:
       with:
         name: release-artifacts
         path: dist/
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      with:
+        version: "latest"
 
     - name: Publish to TestPyPI
       env:
@@ -200,7 +184,7 @@ jobs:
   publish-production:
     runs-on: ubuntu-latest
     needs: [release-validation, build-release, build-docs, install-smoke]
-    if: github.event_name == 'release' && needs.release-validation.outputs.is_prerelease == 'false' && github.event.inputs.release_type != 'test'
+    if: needs.release-validation.outputs.target == 'production'
 
     steps:
     - name: Download build artifacts
@@ -214,6 +198,11 @@ jobs:
       with:
         name: documentation
         path: docs-build/
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      with:
+        version: "latest"
 
     - name: Publish to PyPI
       env:
@@ -236,8 +225,8 @@ jobs:
 
   deploy-docs:
     runs-on: ubuntu-latest
-    needs: [release-validation, build-docs]
-    if: github.event_name == 'release' && needs.release-validation.outputs.is_prerelease == 'false'
+    needs: [release-validation, build-docs, publish-production]
+    if: needs.release-validation.outputs.target == 'production'
 
     steps:
     - name: Download documentation
@@ -269,14 +258,12 @@ jobs:
         echo "- PyPI publish: ${{ needs.publish-production.result }}"
         echo "- Docs deploy: ${{ needs.deploy-docs.result }}"
 
-        if [[ "${{ needs.release-validation.result }}" == "success" ]] && \
-           [[ "${{ needs.build-release.result }}" == "success" ]]; then
-          echo "✅ Release build successful"
-          if [[ "${{ needs.publish-production.result }}" == "success" ]]; then
-            echo "✅ Production release completed"
-          elif [[ "${{ needs.publish-test.result }}" == "success" ]]; then
-            echo "✅ Test release completed"
-          fi
+        if [[ "${{ needs.release-validation.outputs.target }}" == production && \
+              "${{ needs.publish-production.result }}" == success && "${{ needs.deploy-docs.result }}" == success ]]; then
+          echo "✅ Production release completed"
+        elif [[ "${{ needs.release-validation.outputs.target }}" == test && \
+                "${{ needs.publish-test.result }}" == success ]]; then
+          echo "✅ Test release completed"
         else
           echo "❌ Release failed"
           exit 1

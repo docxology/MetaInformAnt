@@ -26,7 +26,7 @@ processing:
   threads: 4
   filtering_threshold: 10.0
   normalize: true
-  min_sample_count: 5              # Minimum observations to keep a feature
+  min_sample_count: 5              # Minimum non-null values per row, including metadata
   missing_fraction_max: 0.2        # Drop features with >20% missing values
 
 analysis:

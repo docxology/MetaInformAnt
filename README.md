@@ -404,8 +404,8 @@ ax = heatmap(np.array([[1.0, 0.5], [0.5, 1.0]]), output_path="output/figures/hea
 1. **Install** (10 min): Follow [QUICKSTART.md](QUICKSTART.md)
 2. **Run demo** (2 min): `python3 scripts/core/run_demo.py`
 3. **Pick your domain**: See table above → click module link
-4. **Read workflow guide**: Each module's `docs/<module>/workflow.md`
-5. **Try on sample data**: Each module has `tests/data/<module>/` examples
+4. **Read the module guide** in the [documentation index](docs/index.md). Selected modules also have workflow guides.
+5. **Try available fixtures** from [tests/data](tests/data/). For example, the [GWAS guide](docs/gwas/workflow.md) has [sample files](tests/data/gwas/).
 6. **Run on your data**: Replace sample paths with your files
 
 ---

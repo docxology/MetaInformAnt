@@ -1,11 +1,11 @@
 {
   "@context": "https://doi.org/10.5063/schema/codemeta-2.0",
   "@type": "SoftwareSourceCode",
-  "name": "compliance-MetaInformAnt",
+  "name": "MetaInformAnt",
   "description": "Comprehensive bioinformatics toolkit for multi-omic analysis",
   "version": "0.4.0",
   "license": "https://spdx.org/licenses/Apache-2.0",
-  "codeRepository": "https://github.com/docxology/compliance-MetaInformAnt",
+  "codeRepository": "https://github.com/docxology/MetaInformAnt",
   "author": [
     {
       "@type": "Person",

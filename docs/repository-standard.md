@@ -1,11 +1,8 @@
 # docxology public-repository standard (v0.1.0)
 
-This document is the normative standard for repositories in the `docxology`
-fleet. It is aligned with `docxology/template` (the manuscript-rendering and
-research-codebase meta-repo) and demonstrated by this repository,
-`docxology/template_docxology_public`. The conformance checker in
-`src/template_docxology_public/compliance.py` and `compliance_profile.yaml`
-implement the machine-checkable subset.
+This document describes how MetaInformAnt applies the public-repository
+standard. The [compliance profile](../compliance_profile.yaml) records the
+expected layout and commands. Section 10 lists the checks available here.
 
 Requirement words: **MUST** = required (checker failure if absent),
 **SHOULD** = recommended (checker warning if absent).
@@ -76,8 +73,11 @@ Additional rules:
 - Rendered output belongs under `output/manuscript/` (ignored, regenerable) and
   MUST include a deterministic `render_manifest.json` with SHA-256 digests of
   sources, bibliography, config, and outputs.
-- `scripts/render_manuscript.py` (or an equivalent documented script) MUST
-  validate, render, and verify (`--check`) the manuscript offline.
+- Validate sources with `uv run --no-sync python scripts/check_manuscript.py`.
+  Follow the [offline preview instructions](manuscript/README.md#local-preview-and-integrity-checks)
+  to export and render a fresh preview with `docs/manuscript/render_preview.py`,
+  then verify it with `scripts/check_manuscript.py --root` on that export.
+  A source-only check cannot certify rendered files.
 - `config.yaml` metadata is compatible with the rendering pipeline in
   `docxology/template`; repositories migrating from the template MUST keep the
   hydrated sources and figure/evidence registries consistent with what the
@@ -87,11 +87,11 @@ Additional rules:
 
 - `docs/api/README.md` MUST describe how the API documentation is organized and
   generated.
-- `docs/api/index.md` SHOULD be a complete API reference generated from the
-  package (for Python: modules, public functions, signatures, summaries).
-- Generated API docs MUST be reproducible: `scripts/build_api_docs.py --check`
-  MUST fail when committed docs differ from generator output. Never hand-edit
-  generated API docs.
+- `docs/api/index.md` lists packages. `docs/core/API_REFERENCE.md` records
+  public core signatures and summaries.
+- Run both API freshness commands in section 10. Each MUST fail when its
+  generated file differs from the current sources. Regenerate these files
+  using their respective generators.
 
 ## 6. Tests and CI contract
 
@@ -114,7 +114,8 @@ Additional rules:
   1. `pyproject.toml` → `[project].version`
   2. package `__version__` (`src/<package>/__init__.py`)
   3. `CITATION.cff` → `version`
-  4. newest released `CHANGELOG.md` heading
+  4. `codemeta.json` → `version`
+  5. newest released `CHANGELOG.md` heading
 - `CHANGELOG.md` MUST follow Keep a Changelog and SHOULD keep an `Unreleased`
   section.
 - Releases SHOULD add `docs/releases/v<version>.md` and record validation
@@ -147,15 +148,20 @@ meta-repo. Compliance with its conventions means, at minimum:
 - repository layout stays composable so the template's pipeline, publishing
   scripts, and fleet sweeps can inspect any repository uniformly.
 
-## 10. Fleet conformance workflow
+## 10. Local conformance checks
 
-Run the checker against one repository or a directory of checkouts:
+From the repository root in the initialized environment, run the local checks.
 
 ```bash
-python scripts/check_compliance.py --root /path/to/repo
-python scripts/check_compliance.py --root /path/to/repo --json
-python scripts/check_compliance.py --fleet /Volumes/GitVault/Username/docxology/Public
+uv run --no-sync python docs/api/generate.py --check
+uv run --no-sync python scripts/package/generate_core_api_reference.py --check
+uv run --no-sync python scripts/check_manuscript.py
+uv run --no-sync python -m pytest -q tests/infrastructure/test_build.py
 ```
+
+These commands cover API freshness, manuscript sources and package checks.
+Review the layout in the compliance profile separately. The repository
+does not ship a fleet checker.
 
 Discovery issues across the fleet use five severity labels in the title prefix:
 
@@ -173,7 +179,7 @@ Discovery issues across the fleet use five severity labels in the title prefix:
 - [ ] docs/README.md, docs/documentation-index.md, docs/repository-standard.md, docs/verification.md
 - [ ] docs/guides/ (≥2), docs/releases/, docs/manuscript/, docs/api/
 - [ ] docs/manuscript/config.yaml valid; sections and references present; no placeholders
-- [ ] scripts: version check, API docs check, manuscript validate/render/check, compliance check
+- [ ] Version and API checks pass, and manuscript sources and renders have been verified
 - [ ] tests/ with real tests; .github/workflows CI runs tests and checks
 - [ ] Version consistent in pyproject, package, CITATION.cff, CHANGELOG.md
-- [ ] `python scripts/check_compliance.py --root .` passes all required checks
+- [ ] Run the checks in section 10 and review the remaining layout requirements

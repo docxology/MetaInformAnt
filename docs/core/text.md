@@ -401,7 +401,7 @@ print(truncate_text(long, 30))
 # "This is a very long descrip..."
 
 print(truncate_text(long, 20, suffix=""))
-# "This is a very long..."
+# "This is a very long "
 
 # No truncation needed
 short = "Brief"
@@ -409,7 +409,7 @@ print(truncate_text(short, 100))  # "Brief" (unchanged)
 
 # Edge: suffix longer than max_length
 print(truncate_text("Hello", 2, suffix="..."))
-# ".."  (suffix truncated if needed—check implementation; most will return text[:max_length])
+# ".."  (only the part of the suffix that fits)
 ```
 
 #### `extract_email_addresses(text: str) -> list[str]`

@@ -25,10 +25,11 @@ Core Input/Output utilities for METAINFORMANT.
 - `errors.py`
 - ...
 
-## Atomic JSON publication contract
+## Atomic JSON and table publication contract
 
-`dump_json(..., atomic=True)` serializes plain or gzip JSON into a unique,
-initially owner-only temporary file in the destination directory. Complete data
+`dump_json`, `write_jsonl` and `write_delimited` default to `atomic=True`.
+Each call uses a unique, initially owner-only temporary file in the destination
+directory. A `.gz` destination selects gzip even for an empty stream. Complete data
 is closed before atomic replacement. Existing regular destination permission
 bits are retained; new destinations keep the helper's owner-only mode.
 
@@ -36,3 +37,6 @@ Concurrent writers publish complete values with the last replacement winning.
 Serialization failure preserves the previous destination and unrelated sibling
 temporary files. This is publication atomicity, without read-modify-write
 coordination or file/directory fsync durability.
+
+`read_delimited` requires unique header names. It fills missing fields with
+empty strings and raises an I/O error for records wider than the header.

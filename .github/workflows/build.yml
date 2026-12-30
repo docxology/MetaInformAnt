@@ -20,6 +20,7 @@ on:
 
 env:
   PYTHONUNBUFFERED: 1
+  BUILD_TYPE: ${{ inputs.build_type || 'all' }}
 
 permissions:
   contents: read
@@ -58,7 +59,7 @@ jobs:
 
     - name: Build package
       run: |
-        case "${{ github.event.inputs.build_type || 'all' }}" in
+        case "$BUILD_TYPE" in
           "wheel-only")
             bash scripts/package/build.sh --wheel-only
             ;;
@@ -73,41 +74,12 @@ jobs:
             ;;
         esac
 
-    - name: Validate package structure
+    - name: Validate requested formats and test installation
       run: |
-        # Check that dist directory was created
-        if [ ! -d "dist" ]; then
-          echo "ERROR: dist directory not found"
-          exit 1
-        fi
-
-        # List built artifacts
-        echo "Built artifacts:"
-        ls -la dist/
-
-        # Check for expected files
-        if [ "${{ github.event.inputs.build_type || 'all' }}" != "check-only" ]; then
-          # Should have at least one wheel or sdist
-          if ! ls dist/*.whl dist/*.tar.gz >/dev/null 2>&1; then
-            echo "ERROR: No wheel or sdist files found in dist/"
-            exit 1
-          fi
-        fi
-
-    - name: Test package installation
-      run: |
-        # Create a temporary virtual environment for testing
+        source scripts/package/build_utils.sh
+        package=$(select_distribution "$BUILD_TYPE")
         uv venv --python "${{ matrix.python-version }}" test_install
-
-        # Install the built package
-        if ls dist/*.whl >/dev/null 2>&1; then
-          uv pip install --python test_install/bin/python dist/*.whl
-        elif ls dist/*.tar.gz >/dev/null 2>&1; then
-          uv pip install --python test_install/bin/python dist/*.tar.gz
-        else
-          echo "ERROR: No package files to install"
-          exit 1
-        fi
+        uv pip install --python test_install/bin/python "$package"
 
         # Test basic import
         test_install/bin/python -c "import metainformant; print(f'Successfully imported metainformant {metainformant.__version__}')"
@@ -158,13 +130,9 @@ jobs:
         # Test installation in clean environment
         uv venv --python 3.14 validation_env
 
-        # Install from wheel
-        if ls dist/*.whl >/dev/null 2>&1; then
-          uv pip install --python validation_env/bin/python dist/*.whl
-        else
-          echo "ERROR: No wheel found for validation"
-          exit 1
-        fi
+        source scripts/package/build_utils.sh
+        package=$(select_distribution "$BUILD_TYPE")
+        uv pip install --python validation_env/bin/python "$package"
 
         # Run comprehensive validation
         validation_env/bin/python -c "

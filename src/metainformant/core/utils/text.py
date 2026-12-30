@@ -145,10 +145,9 @@ def truncate_text(text: str, max_length: int, suffix: str = "...") -> str:
     """
     if len(text) <= max_length:
         return text
-    # A suffix longer than the budget would otherwise produce a string
-    # longer than max_length (negative slice); keep the result bounded.
-    keep = max(max_length - len(suffix), 0)
-    return text[:keep] + suffix
+    if max_length <= len(suffix):
+        return suffix[: max(0, max_length)]
+    return text[: max_length - len(suffix)] + suffix
 
 
 def count_words(text: str) -> int:

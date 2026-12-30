@@ -131,7 +131,7 @@ def main():
         print(f"  {format_name:8}: {size:4}")
 
     compression_ratio = sizes["JSON.gz"] / sizes["JSON"]
-    print(".1f")
+    print(f"Compressed JSON size: {compression_ratio:.1%} of the original")
 
     # 8. Create summary report
     print("\n8. Creating summary report...")

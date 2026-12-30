@@ -29,6 +29,40 @@ clean_build_artifacts() {
     print_status "SUCCESS" "Build artifacts cleaned"
 }
 
+# Select the artifact to install and check every format the build requested.
+select_distribution() {
+    local mode="$1" directory="${2:-dist}"
+    local wheels=("$directory"/*.whl) archives=("$directory"/*.tar.gz)
+    case "$mode" in
+        all|check-only|wheel-only|sdist-only) ;;
+        *) echo "Unknown build type: $mode" >&2; return 1 ;;
+    esac
+    if [[ "$mode" != sdist-only && ! -f "${wheels[0]:-}" ]]; then
+        echo "No wheel found in $directory" >&2
+        return 1
+    fi
+    if [[ "$mode" != wheel-only && ! -f "${archives[0]:-}" ]]; then
+        echo "No source distribution found in $directory" >&2
+        return 1
+    fi
+    if [[ "$mode" == sdist-only ]]; then
+        printf '%s\n' "${archives[0]}"
+    else
+        printf '%s\n' "${wheels[0]}"
+    fi
+}
+
+# The release build produces one wheel. Ignore other versions left in dist/.
+select_release_wheel() {
+    local version="$1" directory="${2:-dist}"
+    local wheels=("$directory/metainformant-$version-"*.whl)
+    if [[ ${#wheels[@]} -ne 1 || ! -f "${wheels[0]:-}" ]]; then
+        echo "Expected exactly one metainformant wheel for $version in $directory" >&2
+        return 1
+    fi
+    printf '%s\n' "${wheels[0]}"
+}
+
 # Validate package structure
 validate_package() {
     local dist_dir="${1:-dist}"
@@ -144,8 +178,9 @@ check_build_requirements() {
 }
 
 # Test package installation
-test_package_installation() {
-    local package_path="$1"
+# Isolate activation and the temporary directory trap from the caller.
+test_package_installation() (
+    local package_path="$1" expected_version="${2:-}"
 
     if [[ ! -f "$package_path" ]]; then
         print_status "ERROR" "Package file not found: $package_path"
@@ -155,11 +190,8 @@ test_package_installation() {
     print_status "INFO" "Testing package installation..."
 
     # Create temporary virtual environment
-    local temp_venv
-    temp_venv=$(mktemp -d)
-
-    # Setup cleanup trap
-    trap "rm -rf '$temp_venv'" EXIT
+    temp_venv=$(mktemp -d) || return 1
+    trap 'rm -rf -- "$temp_venv"' EXIT
 
     # Create and activate venv using uv
     if ! uv venv "$temp_venv" >/dev/null 2>&1; then
@@ -177,8 +209,20 @@ test_package_installation() {
         return 1
     fi
 
-    # Test basic import
-    if python -c "import metainformant; print(f'Import successful: {metainformant.__version__}')"; then
+    # Ignore PYTHONPATH and check what was installed into this environment.
+    if python -I - "$expected_version" <<'PY'
+import sys
+from importlib.metadata import version
+
+import metainformant
+
+expected = sys.argv[1]
+installed = version("metainformant")
+if expected and (installed != expected or metainformant.__version__ != expected):
+    sys.exit(f"Expected {expected}, installed {installed}, imported {metainformant.__version__}")
+print(f"Import successful: {metainformant.__version__}")
+PY
+    then
         print_status "SUCCESS" "Package import test passed"
     else
         print_status "ERROR" "Package import test failed"
@@ -200,7 +244,7 @@ test_package_installation() {
 
     print_status "SUCCESS" "Package installation test completed"
     return 0
-}
+)
 
 # Get package metadata
 get_package_metadata() {

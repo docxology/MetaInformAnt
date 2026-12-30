@@ -330,6 +330,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   document `rna.amalgkit.genome_prep` directly.
 
 ### Fixed
+- JSONL and delimited writers publish complete gzip or plain files using unique
+  temporary files. Delimited reads reject duplicate headers and surplus fields.
+  Direct delimited writes read the first row and header before truncating.
+- Numeric validation rejects NaN bounds and implicit booleans in integer
+  fields. Invalid explicit tree lengths and empty checksum files fail clearly.
+  Truncation respects the character budget even for very short fields.
+- Cache keys now use the complete key digest. Ambiguous legacy files cause
+  misses and zero-second entries expire immediately.
+- Life-event timestamps span years, filters and JSON round trips retain
+  metadata, and regression cross-validation reports finite R-squared scores
+  or a strategy error.
+- Release preparation and publication require three version components so
+  citation versions remain strings. Both reject epochs. Preparation checks
+  sources before editing and tests the wheel for the requested version.
+  Published releases require consistent tags and prerelease flags. Manual
+  publication targets TestPyPI. Build and test jobs respect the selected
+  formats and test types.
+- The menu resolves the repository root. Example reports show measured values
+  and empty discovery fails. Setup now delegates profiling to the package script.
+- The ML template trains a seeded random forest on synthetic points and
+  reports held-out accuracy. Synthetic matrix labels now cover odd row counts.
+- `calibrate_simulation_parameters` raises `ValueError` when the caller omits
+  `fitness_function` or passes `None`.
 - `rna.engine.finalization` no longer presents a cohort quantification filtered
   during `wsfilter`/`finalize` as an `orphan_output`. Scoped sanity checks now
   evaluate `quant` membership against the frozen eligible cohort metadata and

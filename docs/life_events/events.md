@@ -94,6 +94,9 @@ db = EventDatabase(
 | `save_json` | `(path: str) -> None` | Persist to JSON; the parent directory must exist |
 | `load_json` | `(path: str) -> EventDatabase` | Class method to restore from JSON |
 
+JSON round trips preserve database and sequence metadata. Filtering by
+domain or time copies each metadata dictionary (a shallow copy).
+
 ## Usage Examples
 
 ### Building a Life Trajectory
@@ -138,7 +141,7 @@ The `core.utils` module provides generation and validation helpers:
 |----------|-----------|---------|
 | `generate_cohort_sequences` | `(n_sequences, avg_events_per_sequence, ..., random_state=None)` | Synthetic cohort data (a list of sequences, or a dictionary of cohorts when `n_cohorts` is set) |
 | `generate_synthetic_life_events` | `(n_sequences=100, ..., random_state=None) -> (sequences, outcomes)` | Life-stage sequences with optional outcomes, rare events, missing data, and timestamp noise (see below) |
-| `generate_realistic_life_events` | `(n_events, start_age, end_age, seed) -> EventSequence` | One sequence of life-stage-typical event types (at most `n_events` events) |
+| `generate_realistic_life_events` | `(n_events, start_age, end_age, seed) -> EventSequence` | Up to `n_events` events, with age measured in 365.25-day years from 1970-01-01 |
 | `validate_sequence` | `(sequence) -> (bool, List[str])` | Validity flag plus the issues and warnings found |
 | `get_event_statistics` | `(sequences) -> Dict` | Aggregate statistics |
 | `convert_sequences_to_tokens` | `(sequences) -> List[List[str]]` | `"domain:event_type"` tokens for ML models |

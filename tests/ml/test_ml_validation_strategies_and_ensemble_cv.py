@@ -19,8 +19,8 @@ import numpy as np
 import pytest
 from sklearn.datasets import make_classification
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier, VotingClassifier
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedKFold, cross_val_score
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.model_selection import KFold, StratifiedKFold, cross_val_score
 
 from metainformant.ml.evaluation.validation import compare_validation_strategies
 from metainformant.ml.models.classification import cross_validate_biological
@@ -59,6 +59,24 @@ def test_stratified_5fold_matches_the_stratified_folds_of_5fold_cv() -> None:
     result = compare_validation_strategies(X, Y, _logistic, strategies=["5fold_cv", "stratified_5fold"], random_state=3)
 
     assert result["comparison"]["stratified_5fold"]["score"] == pytest.approx(result["comparison"]["5fold_cv"]["score"])
+
+
+def test_regression_comparison_uses_r2_for_every_fold_strategy() -> None:
+    y = X[:, 0] + X[:, 1] ** 2
+    result = compare_validation_strategies(X, y, LinearRegression, random_state=4)
+    for name, folds in [("5fold_cv", 5), ("10fold_cv", 10), ("stratified_5fold", 5)]:
+        expected = cross_val_score(
+            LinearRegression(), X, y, cv=KFold(folds, shuffle=True, random_state=4), scoring="r2"
+        ).mean()
+        assert result["comparison"][name]["score"] == pytest.approx(expected)
+    scores = {name: entry["score"] for name, entry in result["comparison"].items()}
+    assert result["best_strategy"] == max(scores, key=scores.__getitem__)
+
+
+def test_unscorable_folds_cannot_win_comparison() -> None:
+    result = compare_validation_strategies(X, Y, _logistic, strategies=["500fold_cv"], random_state=0)
+    assert "error" in result["comparison"]["500fold_cv"]
+    assert result["best_strategy"] is None
 
 
 def test_unknown_strategy_is_still_reported_as_an_error() -> None:

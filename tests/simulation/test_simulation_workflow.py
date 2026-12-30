@@ -620,23 +620,23 @@ class TestValidateSimulationOutput:
 class TestCalibrateSimulationParameters:
     """Tests for the parameter calibration function."""
 
-    def test_returns_dict_with_parameter_names(self) -> None:
-        target_data = {"mean": 5.0, "std": 1.0}
-        ranges = {
-            "mutation_rate": (0.001, 0.1),
-            "population_size": (10.0, 500.0),
-        }
-        result = calibrate_simulation_parameters(target_data, ranges, n_iterations=20)
-        assert isinstance(result, dict)
-        assert "mutation_rate" in result
-        assert "population_size" in result
+    def test_missing_fitness_function_raises_before_scoring(self) -> None:
+        ranges = {"x": (0.0, 1.0)}
+        with pytest.raises(ValueError, match="fitness_function"):
+            calibrate_simulation_parameters(0.5, ranges)
+        with pytest.raises(ValueError, match="fitness_function"):
+            calibrate_simulation_parameters(0.5, ranges, fitness_function=None)
 
     def test_parameter_values_within_ranges(self) -> None:
         ranges = {
             "alpha": (0.0, 1.0),
             "beta": (10.0, 100.0),
         }
-        result = calibrate_simulation_parameters({"target": 0.5}, ranges, n_iterations=50)
+        result = calibrate_simulation_parameters(
+            0.5, ranges, n_iterations=50, fitness_function=lambda params, target: -abs(params["alpha"] - target)
+        )
+        assert isinstance(result, dict)
+        assert set(result) == set(ranges)
         assert 0.0 <= result["alpha"] <= 1.0
         assert 10.0 <= result["beta"] <= 100.0
 
@@ -662,9 +662,11 @@ class TestCalibrateSimulationParameters:
         assert 0.0 <= result["x"] <= 1.0
 
     def test_single_iteration(self) -> None:
-        ranges = {"p": (0.0, 1.0)}
-        result = calibrate_simulation_parameters({}, ranges, n_iterations=1)
-        assert "p" in result
+        ranges = {"p": (0.25, 0.25)}
+        result = calibrate_simulation_parameters(
+            0.5, ranges, n_iterations=1, fitness_function=lambda params, target: -abs(params["p"] - target)
+        )
+        assert result == {"p": 0.25}
 
     def test_invalid_n_iterations_raises(self) -> None:
         with pytest.raises(ValidationError):

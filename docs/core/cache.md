@@ -19,7 +19,7 @@ Corrupted JSON files are automatically detected and removed on read, falling bac
 Pure Python standard library + core modules (`core.io`, `core.utils.logging`). No Redis, Memcached, or database required.
 
 ### 5. **Hierarchical Key Namespace**
-Keys like `"api/v1/users/sample"` map to sanitized filenames, allowing logical organization without manual directory management.
+A key such as `"api/v1/users/sample"` maps to a digest of the full UTF-8 key. Punctuation and case are significant.
 
 ## Architecture
 
@@ -36,7 +36,7 @@ The module provides two APIs:
 
 ### Cache Entry Format
 
-Each cache file (`<cache_dir>/<sanitized_key>.json`) stores:
+Each cache file (`<cache_dir>/key~<sha256>.json`) stores:
 
 ```json
 {
@@ -72,7 +72,7 @@ CacheEntry(value: Any, ttl_seconds: int | None = None)
 
 **Methods**:
 
-- `is_expired() -> bool`: Returns True if current time > expires_at or TTL has elapsed.
+- `is_expired() -> bool`: Returns True at or after the expiration time. A zero TTL expires immediately.
 - `time_to_expiry() -> float | None`: Seconds until expiry; None if no TTL.
 - `to_dict() -> Dict[str, Any]`: Serializes entry for JSON storage.
 - `from_dict(data: Dict[str, Any]) -> CacheEntry`: Deserializes from JSON.
@@ -109,9 +109,9 @@ Store a JSON-serializable object in cache.
 
 **Parameters**:
 - `cache_dir`: Path to cache directory
-- `key`: Cache key (hierarchical, e.g., `"api/v1/users"`). Sanitized for filesystem.
+- `key`: Cache key (hierarchical, e.g., `"api/v1/users"`). The filename uses the full key digest.
 - `data`: Any JSON-serializable Python object (dict, list, str, int, float, bool, None)
-- `ttl_seconds`: Time-to-live in seconds (default 3600 = 1 hour). Set to `0` or `None` for no expiry.
+- `ttl_seconds`: Time-to-live in seconds (default 3600 = 1 hour). Set to `0` for immediate expiry.
 
 **Raises**: None (errors logged, not raised)
 
@@ -127,13 +127,13 @@ Load cached data if present and not expired.
 - `cache_dir`: Path to cache directory
 - `key`: Cache key (same as used for `cache_json()`)
 - `default`: Value to return on cache miss/expiry/corruption (default: None)
-- `ttl_seconds`: Optional override TTL check. If provided, entry is considered expired if age > `ttl_seconds`, regardless of stored TTL. Useful for forcing refresh.
+- `ttl_seconds`: An override expires the entry when its age reaches this limit. A stored zero TTL always expires immediately.
 
 **Returns**: Cached value or `default`
 
 **Notes**:
 - If `ttl_seconds=0`, forces expiry (always returns `default`)
-- Checks both stored expiry and optional TTL override
+- Omitting the override uses the stored expiration time
 - Removes corrupted files automatically
 
 #### `clear_cache_dir(cache_dir) -> int`
@@ -348,24 +348,11 @@ cache.cache_json(cache_dir, key, data)
 # Or use pickle-based cache (external) for arbitrary objects
 ```
 
-### Pitfall 2: Cache Key Collisions Due to Poor Sanitization
+### Pitfall 2: Cache misses after an upgrade
 
-**Symptom**: `"api/v1"` and `"api/v1/"` both map to `api_v1.json` → collision
-
-**Cause**: Cache sanitizes keys to filesystem-safe names:
-- `/` → `_` (but first `/` preserved in some cases?) Actually implementation: `safe_key = "".join(c for c in key if c.isalnum() or c in "._-")` — so `/` removed entirely!
-- `"api/v1"` → `"apiv1"`
-
-**Recommendation**: Use only alphanumeric, `.`, `_`, `-` in keys. Avoid `/` if you rely on key distinction:
-```python
-# Good: distinct keys
-key1 = "api_v1_users"
-key2 = "api_v1_posts"
-
-# Risky: both become "apiv1" after sanitization
-key1 = "api/v1/users"
-key2 = "api/v1/posts"
-```
+Earlier versions removed punctuation from keys, so several keys could share
+a file. Reads ignore these ambiguous files. Repopulate the cache using the
+original keys. Directory-wide statistics and cleanup still include old JSON files.
 
 ### Pitfall 3: Concurrent Writes from Multiple Processes
 
@@ -512,17 +499,11 @@ cache.cache_json(cache_dir, "results/latest", result)
 
 ## Security Considerations
 
-### Key Sanitization
+### Key filenames
 
-Cache keys are sanitized to prevent directory traversal:
-
-```python
-# Dangerous keys are sanitized
-"../../etc/passwd"   # -> "etcpasswd" (safe but unusual)
-"key; rm -rf /"      # -> "keyrmrf" (safe)
-```
-
-Sanitization: keeps only alphanumeric, `.`, `_`, `-`. Empty result → `"default"`.
+The filename contains a fixed prefix and the SHA-256 digest of the UTF-8 key.
+Path separators in keys therefore cannot create nested paths. The digest
+is a filename convention and provides no confidentiality.
 
 ### Symlink Attacks
 

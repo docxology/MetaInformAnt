@@ -152,9 +152,8 @@ This document provides a comprehensive overview of dependencies required by META
 - **Install**: `uv pip install numpy pandas`
 
 #### `examples/integration/example_complete_workflow.py`
-- **Required**: metainformant (multiple modules), numpy, pandas
-- **Optional**: matplotlib, scikit-learn
-- **Install**: `uv pip install numpy pandas matplotlib scikit-learn`
+- **Required**: metainformant.core and the local `examples/dependencies.json` manifest
+- **Install**: `uv pip install -e .` from the repository root
 
 ## Installation Commands
 

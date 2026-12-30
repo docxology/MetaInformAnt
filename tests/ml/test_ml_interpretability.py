@@ -426,9 +426,9 @@ class TestPartialDependence:
         result = partial_dependence(fitted_classifier, X, feature=0, n_grid=15)
 
         assert len(result["pdp_mean"]) == 15
-        # For classification, PDP values should be class labels (0 or 1 range)
+        # The mean of binary predictions is the fraction in the positive class.
         for v in result["pdp_mean"]:
-            assert 0.0 <= v <= 1.0 or True  # May exceed slightly due to averaging
+            assert 0.0 <= v <= 1.0
 
 
 # ---------------------------------------------------------------------------

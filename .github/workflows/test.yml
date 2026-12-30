@@ -33,7 +33,23 @@ permissions:
   pull-requests: write
 
 jobs:
+  test-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - name: Select test jobs
+      id: select
+      env:
+        TEST_TYPE: ${{ inputs.test_type || 'all' }}
+      run: |
+        matrix=$(python3 scripts/test/ci_matrix.py "$TEST_TYPE")
+        echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: test-plan
     timeout-minutes: 45
     runs-on: ${{ matrix.os }}
     env:
@@ -43,23 +59,7 @@ jobs:
       UV_PYTHON: ${{ matrix.python-version }}
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-        python-version: ["3.14", "3.15"]
-        test-type: [fast]
-        include:
-          # Add network tests on Ubuntu only
-          - os: ubuntu-latest
-            python-version: "3.14"
-            test-type: network
-          # Add external tool tests on Ubuntu only
-          - os: ubuntu-latest
-            python-version: "3.14"
-            test-type: external
-          # Full test suite on Ubuntu
-          - os: ubuntu-latest
-            python-version: "3.14"
-            test-type: all
+      matrix: ${{ fromJSON(needs.test-plan.outputs.matrix) }}
 
     steps:
     - name: Checkout code
@@ -175,6 +175,7 @@ jobs:
         retention-days: 7
 
   test-infrastructure:
+    if: github.event_name != 'workflow_dispatch' || inputs.test_type == 'all'
     timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
@@ -194,10 +195,14 @@ jobs:
     - name: Setup test environment
       run: bash scripts/package/setup.sh --python 3.14 --skip-tests
 
+    - name: Check generated test inventory
+      run: uv run --frozen --no-sync python scripts/test/generate_tests_readme.py --check
+
     - name: Test test infrastructure
       run: uv run pytest tests/infrastructure/test_test_infrastructure.py -v
 
   quality-checks:
+    if: github.event_name != 'workflow_dispatch' || inputs.test_type == 'all'
     timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
@@ -236,6 +241,7 @@ jobs:
       run: bash scripts/package/security_checks.sh
 
   test-examples:
+    if: github.event_name != 'workflow_dispatch' || inputs.test_type == 'all'
     timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
@@ -281,6 +287,7 @@ jobs:
         retention-days: 7
 
   fat-filesystem-test:
+    if: github.event_name != 'workflow_dispatch' || inputs.test_type == 'all'
     timeout-minutes: 20
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -317,6 +324,7 @@ jobs:
         bash scripts/package/test.sh --mode fast
 
   test-lanes:
+    if: github.event_name != 'workflow_dispatch' || inputs.test_type == 'all'
     timeout-minutes: 45
     # Diagnostic parallel lanes mirroring `scripts/test_matrix.py --list`
     # (core, dna, rna, mcp, domains, package). These are NOT release
@@ -389,9 +397,16 @@ jobs:
     if: always()
     steps:
     - name: Test Summary
+      env:
+        TEST_TYPE: ${{ inputs.test_type || 'all' }}
       run: |
         echo "Test Results Summary (public parent checkout; private project suites excluded):"
-        echo "- Test jobs (fast + extended): ${{ needs.test.result }}"
+        echo "- Selected test jobs: ${{ needs.test.result }}"
+        if [[ "${{ github.event_name }}" == workflow_dispatch && "$TEST_TYPE" != all ]]; then
+          [[ "${{ needs.test.result }}" == success ]] || exit 1
+          echo "Selected tests passed. This run excludes the full-suite checks."
+          exit 0
+        fi
         echo "- Infrastructure tests: ${{ needs.test-infrastructure.result }}"
         echo "- Quality checks: ${{ needs.quality-checks.result }}"
         echo "- Example tests (required): ${{ needs.test-examples.result }}"

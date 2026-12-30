@@ -19,6 +19,17 @@ from pathlib import Path
 import pytest
 
 
+@pytest.mark.parametrize("rows", [0, 1, 3, 4, 5])
+def test_synthetic_matrix_labels_match_rows(rows: int) -> None:
+    from tests._support.synth import make_de_matrix
+
+    matrix, labels, columns = make_de_matrix(n_cells=rows, n_genes=4, n_de_genes=2, seed=7)
+    assert len(matrix) == len(labels) == rows
+    assert len(columns) == 4
+    assert all(len(row) == len(columns) for row in matrix)
+    assert labels == [0] * (rows // 2) + [1] * (rows - rows // 2)
+
+
 # Test conftest.py fixtures and utilities
 class TestConftestFixtures:
     """Test conftest.py fixtures and configuration."""
@@ -53,20 +64,20 @@ class TestConftestFixtures:
         assert "import_pathlib" in result
         assert "import_tempfile" in result
 
-    def test_verify_uv_setup_fixture(self):
-        """Test that verify_uv_setup fixture doesn't fail."""
-        # If this test runs, the fixture passed
-        assert True
+    def test_verify_uv_setup_fixture(self, verify_uv_setup, uv_environment_info):
+        """The verified session has a working uv executable and selected environment."""
+        assert uv_environment_info["uv_available"] is True
+        assert os.environ.get("UV_PROJECT_ENVIRONMENT") or os.environ.get("VIRTUAL_ENV")
 
-    def test_validate_test_environment_fixture(self):
-        """Test that validate_test_environment fixture doesn't fail."""
-        # If this test runs, the fixture passed
-        assert True
+    def test_validate_test_environment_fixture(self, validate_test_environment, test_data_dir):
+        """Validation requires test data and creates the output directory."""
+        assert test_data_dir.is_dir()
+        assert Path("output").is_dir()
 
-    def test_configure_uv_environment_fixture(self):
-        """Test that configure_uv_environment fixture doesn't fail."""
-        # If this test runs, the fixture passed
-        assert True
+    def test_configure_uv_environment_fixture(self, configure_uv_environment):
+        """The fixture supplies paths even when no overrides were provided."""
+        assert os.environ["UV_CACHE_DIR"]
+        assert os.environ["UV_PROJECT_ENVIRONMENT"]
 
 
 # Test tests/utils.py utilities
@@ -281,10 +292,12 @@ class TestEnvironmentSetup:
         # Should be in sys.path during test execution
         assert any(src_path in path for path in sys.path)
 
-    def test_conftest_imports_work(self):
-        """Test that conftest.py imports work."""
-        # If this test runs, conftest imports worked
-        assert True
+    def test_conftest_registers_environment_options(self, pytestconfig):
+        """Check the options consumed by the shared setup hook."""
+        assert isinstance(pytestconfig.getoption("--no-network"), bool)
+        assert isinstance(pytestconfig.getoption("--no-external-tools"), bool)
+        with pytest.raises(ValueError, match="no option named"):
+            pytestconfig.getoption("--run-slow")
 
     def test_utils_module_imports(self):
         """Test that tests.utils module can be imported."""

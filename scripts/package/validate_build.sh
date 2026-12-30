@@ -142,13 +142,18 @@ if [[ "$INSTALL_CHECK" == "true" ]]; then
     fi
 fi
 
+# Both validation environments share one cleanup owner, even on early exit.
+if [[ "$IMPORT_CHECK" == true || "$CLI_CHECK" == true || "$METADATA_CHECK" == true ]]; then
+    VALIDATION_TMP=$(mktemp -d)
+    trap 'rm -rf -- "$VALIDATION_TMP"' EXIT
+fi
+
 # 3. Import and functionality testing
 if [[ "$IMPORT_CHECK" == "true" ]] || [[ "$CLI_CHECK" == "true" ]]; then
     print_status "INFO" "🔍 Testing package functionality..."
 
     # Create temporary test environment
-    TEMP_VENV=$(mktemp -d)
-    trap "rm -rf '$TEMP_VENV'" EXIT
+    TEMP_VENV="$VALIDATION_TMP/import"
 
     # Setup clean environment using uv
     if ! uv venv "$TEMP_VENV" >/dev/null 2>&1; then
@@ -219,8 +224,7 @@ if [[ "$METADATA_CHECK" == "true" ]]; then
     print_status "INFO" "🔍 Validating package metadata..."
 
     # Create temporary environment for metadata extraction
-    TEMP_META_VENV=$(mktemp -d)
-    trap "rm -rf '$TEMP_META_VENV'" EXIT
+    TEMP_META_VENV="$VALIDATION_TMP/metadata"
 
     # Setup clean environment using uv
     if ! uv venv "$TEMP_META_VENV" >/dev/null 2>&1; then

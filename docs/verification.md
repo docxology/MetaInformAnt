@@ -1,4 +1,4 @@
-# Verification — compliance-MetaInformAnt
+# Verification — MetaInformAnt
 
 Run these checks from a clean checkout:
 
@@ -11,7 +11,7 @@ python -m pytest -q
 | Tests | `python -m pytest -q` |
 | Manuscript sources | files listed in `docs/manuscript/config.yaml` exist, are non-empty, and contain no unresolved placeholders |
 | Documentation | `docs/` pages and local links resolve |
-| Versioning | version `0.4.0` is consistent across metadata files |
+| Versioning | Compare package, citation and CodeMeta versions with the [release checklist](guides/versioning-and-releases.md) |
 
 ## Expected results
 

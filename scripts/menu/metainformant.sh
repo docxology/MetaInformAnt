@@ -6,7 +6,7 @@ set -euo pipefail
 
 # Get script directory and repo root
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$SCRIPT_DIR"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 # Source common utilities if available
 if [ -f "$REPO_ROOT/scripts/package/_common.sh" ]; then
@@ -39,7 +39,7 @@ Examples:
     $0 --help             # Show this help message
     $0 --list             # List all available scripts
     $0 rna                # Show RNA scripts menu
-    $0 rna run_all_species.py --data-root "$AMALGKIT_DATA_ROOT" --dry-run  # Inspect the current cohort
+    $0 package build --help  # Show build script usage
 
 Categories:
     core, rna, gwas, dna, protein, networks, multiomics, math, ml,
@@ -60,9 +60,9 @@ check_python_env() {
     fi
 
     # Verify uv can run Python
-    if ! uv run python --version >/dev/null 2>&1; then
+    if ! uv run --project "$REPO_ROOT" python --version >/dev/null 2>&1; then
         echo "❌ Error: uv cannot run Python"
-        echo "   Try: uv python install 3.11"
+        echo "   Try: uv python install 3.14"
         return 1
     fi
 
@@ -82,50 +82,35 @@ launch_menu() {
     fi
 
     # Execute menu script with uv
-    uv run python "$menu_script"
+    uv run --project "$REPO_ROOT" python "$menu_script"
 }
 
 # Function to list available scripts
 list_scripts() {
     check_python_env || return 1
 
-    uv run python -c "
+    uv run --project "$REPO_ROOT" python - "$REPO_ROOT" "$@" <<'PYTHON'
 from pathlib import Path
 import sys
-sys.path.insert(0, str(Path('$REPO_ROOT/src')))
-from metainformant.menu import discover_scripts
 
-scripts = discover_scripts(Path('$REPO_ROOT'))
-for category, script_list in sorted(scripts.items()):
-    print(f'\n{category.upper()}:')
-    for script in script_list:
-        print(f'  {script.name:<40} {script.description}')
-"
-}
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root / "src"))
+from metainformant.menu.core.discovery import discover_scripts, generate_menu_from_scripts
+from metainformant.menu.ui.display import show_menu
 
-# Function to show category menu
-show_category() {
-    local category="$1"
-    check_python_env || return 1
-
-    uv run python -c "
-from pathlib import Path
-import sys
-sys.path.insert(0, str(Path('$REPO_ROOT/src')))
-from metainformant.menu import discover_scripts, generate_menu_from_scripts
-from metainformant.menu.display import show_menu
-
-scripts = discover_scripts(Path('$REPO_ROOT'))
-menus = generate_menu_from_scripts(scripts)
-
-menu_id = f'menu_{category}'
-if menu_id in menus:
-    menu = menus[menu_id]
+scripts = discover_scripts(root)
+if len(sys.argv) > 2:
+    category = sys.argv[2]
+    menu = generate_menu_from_scripts(scripts).get(f"menu_{category}")
+    if menu is None:
+        sys.exit(f'Category "{category}" not found')
     show_menu(menu.items, menu.title)
 else:
-    print(f'❌ Category \"{category}\" not found')
-    sys.exit(1)
-"
+    for category, script_list in sorted(scripts.items()):
+        print(f"\n{category.upper()}:")
+        for script in script_list:
+            print(f"  {script.name:<40} {script.description}")
+PYTHON
 }
 
 # Function to execute script directly
@@ -133,7 +118,6 @@ execute_direct() {
     local category="$1"
     local script_name="$2"
     shift 2
-    local script_args=("$@")
     
     # Find script
     local script_path="$REPO_ROOT/scripts/$category/$script_name"
@@ -157,9 +141,9 @@ execute_direct() {
     
     # Execute script
     if [[ "$script_path" == *.py ]]; then
-        uv run python "$script_path" "${script_args[@]}"
+        uv run --project "$REPO_ROOT" python "$script_path" "$@"
     elif [[ "$script_path" == *.sh ]]; then
-        bash "$script_path" "${script_args[@]}"
+        bash "$script_path" "$@"
     else
         echo "❌ Error: Unsupported script type: $script_path"
         return 1
@@ -193,7 +177,7 @@ main() {
             print_usage
             exit 1
         fi
-        show_category "$2"
+        list_scripts "$2"
         exit $?
     fi
     
@@ -203,6 +187,11 @@ main() {
         exit $?
     fi
     
+    if [ $# -eq 1 ]; then
+        list_scripts "$1"
+        exit $?
+    fi
+
     # Default: launch menu
     launch_menu
     exit $?

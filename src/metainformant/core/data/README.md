@@ -13,8 +13,8 @@ Input validation utilities and PostgreSQL database connectivity for the core dat
 
 | Symbol | Description |
 |--------|-------------|
-| `validate_type()` | Assert a value matches an expected type |
-| `validate_range()` | Assert a numeric value falls within min/max bounds |
+| `validate_type()` | Check the declared types. Include `bool` explicitly to allow boolean values in an integer field. |
+| `validate_range()` | Check inclusive bounds. NaN values and NaN bounds are invalid. |
 | `validate_path_exists()` | Confirm a filesystem path exists and return a resolved Path |
 | `validate_path_is_file()` | Confirm a path exists and is a file |
 | `validate_path_is_dir()` | Confirm a path exists and is a directory |

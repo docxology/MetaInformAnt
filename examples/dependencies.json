@@ -164,8 +164,8 @@
       "optional": ["pandas"]
     },
     "integration/example_complete_workflow.py": {
-      "required": ["metainformant"],
-      "optional": ["numpy", "pandas", "matplotlib"]
+      "required": ["metainformant.core"],
+      "optional": []
     },
     "life_events/example_events.py": {
       "required": ["metainformant.life_events"],

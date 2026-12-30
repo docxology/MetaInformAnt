@@ -7,7 +7,7 @@ end-to-end pipeline testing without depending on external data sources.
 
 Generated files:
 - ``data/raw/samples_A.csv`` — 200-row synthetic measurement dataset
-- ``data/raw/samples_B.csv`` — 150-row synthetic measurement dataset
+- ``data/raw/samples_B.csv`` — ``max(50, n_samples // 2)`` rows (100 by default)
 - ``data/raw/metadata.yaml`` — provenance record for the generated data
 
 Follows the MetaInformAnt Thin Orchestration Pattern:

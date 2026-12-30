@@ -15,7 +15,7 @@ This script is a test utility — it is not part of the scientific pipeline. Run
 | Path | Description |
 | :--- | :--- |
 | `data/raw/samples_A.csv` | Primary synthetic dataset (`--n-samples` rows) |
-| `data/raw/samples_B.csv` | Secondary dataset (50% of primary size) |
+| `data/raw/samples_B.csv` | Secondary dataset with `max(50, n_samples // 2)` rows (100 by default) |
 | `data/raw/metadata.yaml` | Provenance record for generated files |
 
 ### Output CSV Schema

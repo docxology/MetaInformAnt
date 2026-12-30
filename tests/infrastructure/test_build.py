@@ -37,7 +37,6 @@ class TestBuildArtifacts:
             from metainformant.core.utils import config, logging
 
             assert all(module is not None for module in (io, paths, config, logging))
-            assert True  # Import successful
         except ImportError as e:
             pytest.fail(f"Core module import failed: {e}")
 

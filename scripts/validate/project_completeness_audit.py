@@ -83,9 +83,9 @@ def run_validation_scripts(repo_root: Path) -> dict[str, str]:
                     cwd=repo_root,
                 )
                 results[script_rel] = (
-                    f"exit={result.returncode}\\n"
-                    f"stdout:\\n{result.stdout[:500]}\\n"
-                    f"stderr:\\n{result.stderr[:200]}"
+                    f"exit={result.returncode}\n"
+                    f"stdout:\n{result.stdout[:500]}\n"
+                    f"stderr:\n{result.stderr[:200]}"
                 )
             except Exception as e:
                 results[script_rel] = f"error: {e}"
@@ -129,7 +129,7 @@ def generate_report(
         not any(placeholder_issues.values()),
     ]
     score_pct = int(sum(required_checks) / len(required_checks) * 100)
-    lines.append(f"## Summary\\n\\n**Overall completeness: {score_pct}%**")
+    lines.append(f"## Summary\n\n**Overall completeness: {score_pct}%**")
     if score_pct == 100:
         lines.append("✅ All required checks passed.")
     elif score_pct >= 80:
@@ -138,7 +138,7 @@ def generate_report(
         lines.append("❌ Significant completeness gaps detected.")
     lines.append("")
 
-    lines.append("## Documentation Coverage\\n")
+    lines.append("## Documentation Coverage\n")
     lines.append("| Module | AGENTS.md | README.md | SPEC.md | Placeholders |")
     lines.append("|--------|-----------|-----------|---------|--------------|")
     for m in modules:
@@ -149,7 +149,7 @@ def generate_report(
         lines.append(f"| {m} | {agents} | {readme} | {spec} | {ph} |")
     lines.append("")
 
-    lines.append("## Test Coverage\\n")
+    lines.append("## Test Coverage\n")
     lines.append("| Module | Test files |")
     lines.append("|--------|------------|")
     for m in modules:
@@ -175,21 +175,21 @@ def generate_report(
         gaps.append("Placeholder markers found in some AGENTS.md files")
 
     if gaps:
-        lines.append("## Gaps\\n")
+        lines.append("## Gaps\n")
         for g in gaps:
             lines.append(f"- ❌ {g}")
         lines.append("")
 
     if validation_outputs:
-        lines.append("## Validation Scripts\\n")
+        lines.append("## Validation Scripts\n")
         for script, output in validation_outputs.items():
-            lines.append(f"### {script}\\n")
+            lines.append(f"### {script}\n")
             lines.append("```")
             lines.append(output[:1000])
             lines.append("```")
             lines.append("")
 
-    lines.append("## Recommended Actions\\n")
+    lines.append("## Recommended Actions\n")
     if not pytest_available:
         lines.append("1. Install pytest: `uv pip install pytest` or `pip install pytest`")
     if not all(doc_matrix[m]["SPEC.md"] for m in modules):

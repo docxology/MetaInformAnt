@@ -328,24 +328,19 @@ def calibrate_simulation_parameters(
         target_data: Target data to match
         parameter_ranges: Dictionary mapping parameter names to (min, max) ranges
         n_iterations: Number of calibration iterations
-        fitness_function: Function to evaluate parameter fitness
+        fitness_function: Required function of (parameters, target_data). Higher scores win.
 
     Returns:
         Dictionary with calibrated parameters
 
     Raises:
-        ValueError: If parameters are invalid
+        ValueError: If parameters are invalid or fitness_function is missing
     """
     validation.validate_range(n_iterations, min_val=1, name="n_iterations")
     validation.validate_type(parameter_ranges, dict, "parameter_ranges")
 
     if fitness_function is None:
-        # Default fitness function - minimize difference
-        def default_fitness(params: Dict[str, float], target: Any) -> float:
-            # Simple placeholder - would need domain-specific implementation
-            return 1.0  # Perfect match
-
-        fitness_function = default_fitness
+        raise ValueError("fitness_function is required to score candidates")
 
     logger.info(f"Starting parameter calibration with {n_iterations} iterations")
 

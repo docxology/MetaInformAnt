@@ -126,7 +126,7 @@ Cross-domain and multi-omic analysis.
 |---------|------------------|---------|------------|
 | `example_multiomics.py` | Multi-omic correlation | DNA + RNA + Protein | Advanced |
 | `example_dna_rna.py` | DNA-RNA integration | DNA + RNA | Intermediate |
-| `example_complete_workflow.py` | End-to-end pipeline | Multiple | Advanced |
+| `example_complete_workflow.py` | Example inventory and gzip round trip | Core I/O | Intermediate |
 
 **Choose integration examples when**:
 - Understanding multi-omic analysis
@@ -419,6 +419,6 @@ To convert examples to production scripts:
 
 ### Most Comprehensive Examples
 1. `examples/rna/example_amalgkit.py` - Full RNA-seq pipeline
-2. `examples/integration/example_complete_workflow.py` - End-to-end analysis
+2. `examples/integration/example_complete_workflow.py` - Compare example files with the dependency manifest
 3. `examples/life_events/example_events.py` - Complex event modeling
 4. `examples/singlecell/example_scrna.py` - Single-cell workflows

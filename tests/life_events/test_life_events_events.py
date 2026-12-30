@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -230,3 +231,20 @@ def test_event_database_to_from_dict():
     database2 = EventDatabase.from_dict(db_dict)
     assert len(database2.sequences) == 1
     assert database2.metadata["source"] == "test"
+
+
+def test_database_round_trip_and_filters_preserve_metadata(tmp_path: Path) -> None:
+    timestamp = datetime(2020, 1, 1)
+    seq = EventSequence("p1", [Event("start", timestamp, "job")], metadata={"group": "A"})
+    db = EventDatabase([seq], metadata={"source": "survey"})
+    path = tmp_path / "events.json"
+    db.save_json(path)
+    restored = EventDatabase.load_json(path)
+    assert restored.to_dict() == db.to_dict()
+    for filtered in (restored.filter_by_domain("other"), restored.filter_by_time_range(timestamp, timestamp)):
+        assert filtered.metadata == db.metadata
+        assert filtered[0].metadata == seq.metadata
+        filtered.metadata["source"] = "modified"
+        filtered[0].metadata["group"] = "B"
+        assert restored.metadata == {"source": "survey"}
+        assert restored[0].metadata == {"group": "A"}

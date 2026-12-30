@@ -45,7 +45,9 @@ case "${1:-help}" in
     *)
         echo "Usage: $0 [cpu|memory|benchmark] [command...]"
         echo "Examples:"
+        echo "  $0 cpu                            # Profile the package version command"
         echo "  $0 cpu -m metainformant --version"
+        echo "  $0 cpu scripts/check_manuscript.py"
         echo "  $0 memory scripts/check_manuscript.py"
         echo "  $0 benchmark"
         ;;
