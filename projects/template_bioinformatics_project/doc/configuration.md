@@ -48,7 +48,7 @@ Controls Stage 1 (`01_process_data.py`) behaviour.
 | `threads` | int | `4` | Number of worker threads (reserved for parallelism in domain forks) |
 | `filtering_threshold` | float | `10.0` | Generic threshold value (domain-specific meaning; log-scaled by default) |
 | `normalize` | bool | `true` | If `true`, apply z-score normalisation per numeric column |
-| `min_sample_count` | int | `5` | Minimum non-null values per row; rows below this are dropped |
+| `min_sample_count` | int | `5` | Minimum non-null values per row across all retained columns, including `sample_id`, `group` and `_source_file` when present |
 | `missing_fraction_max` | float | `0.2` | Drop columns where the fraction of missing values exceeds this |
 
 ---
@@ -59,7 +59,7 @@ Controls Stage 2 (`02_analyze_results.py`) behaviour.
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `method` | str | `"summary"` | Analysis type: `summary` (descriptive stats + correlation), `correlation` (correlation only), `pca` (PCA via SVD) |
+| `method` | str | `"summary"` | All methods write summary statistics. `summary` and `correlation` also write the Pearson matrix. `pca` adds PCA via SVD. |
 | `n_components` | int | `10` | Number of principal components to retain (PCA mode only) |
 | `significance_threshold` | float | `0.05` | Alpha level for statistical tests (reserved for domain forks) |
 | `correction` | str | `"bonferroni"` | Multiple-testing correction method: `bonferroni`, `fdr` (reserved for domain forks) |

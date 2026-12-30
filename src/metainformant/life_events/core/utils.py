@@ -98,8 +98,9 @@ def generate_realistic_life_events(
         seed: Random seed for reproducibility
 
     Returns:
-        EventSequence with generated events
+        EventSequence with timestamps measured from 1970-01-01 at 365.25 days per year.
     """
+    origin = datetime(1970, 1, 1)
     rng = random.Random(seed)
 
     # Define event types and their typical age ranges
@@ -132,7 +133,7 @@ def generate_realistic_life_events(
 
         domain = event_type.split("_", 1)[0] if "_" in event_type else "life"
         event = Event(
-            timestamp=datetime.fromtimestamp(float(age)),
+            timestamp=origin + timedelta(days=age * 365.25),
             event_type=event_type,
             domain=domain,
             description=f"Generated {event_type} event",

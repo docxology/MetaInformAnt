@@ -64,7 +64,8 @@ The script checks for `data/processed/processed_data.csv` at startup. If it exis
 2. **Load** each file into a DataFrame; attach `_source_file` column for traceability
 3. **Concatenate** all frames into one unified table
 4. **Filter columns**: drop numeric columns where missing fraction > `missing_fraction_max`
-5. **Filter rows**: drop rows with fewer non-null values than `min_sample_count`
+5. Drop rows with fewer than `min_sample_count` non-null values. The count
+   includes all retained columns, including identifiers, group and source file.
 6. **Normalise**: if `normalize=true`, apply z-score (zero mean, unit variance) per numeric column
 7. **Write** to `paths.data_processed/processed_data.csv`
 
@@ -84,5 +85,5 @@ from metainformant.core.sequence import validate_dna_sequence
 | Symptom | Cause | Fix |
 | :--- | :--- | :--- |
 | `No CSV files found in data/raw/` | Raw data missing | Run `uv run scripts/99_create_synthetic_data.py` first |
-| Output empty / zero rows | Filters too strict | Increase `min_sample_count` or `missing_fraction_max` |
+| Output empty / zero rows | Filters too strict | Lower `min_sample_count` or raise `missing_fraction_max` |
 | `UnicodeDecodeError` reading CSV | Non-UTF-8 encoding | Pre-convert files: `iconv -f latin1 -t utf-8 input.csv > output.csv` |

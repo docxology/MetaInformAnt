@@ -5,10 +5,13 @@ All tests exercise real code against synthetic data generated from
 the scripts themselves.  Real implementationing, no patching.
 """
 
+import json
 import subprocess
 import sys
 from pathlib import Path
 
+import pandas as pd
+import pytest
 import yaml
 
 
@@ -90,10 +93,16 @@ class TestDataProcessing:
     def test_idempotent_skip(self, tmp_project: Path, sample_raw_csv: Path) -> None:
         """Stage 1 without --force should skip and exit 0 if output exists."""
         config_path = tmp_project / "config" / "default.yaml"
-        run_script(SCRIPTS / "01_process_data.py", config_path, "--force")
-        result2 = run_script(SCRIPTS / "01_process_data.py", config_path)
-        assert result2.returncode == 0
-        assert "skipping" in result2.stdout.lower() or result2.returncode == 0
+        first = run_script(SCRIPTS / "01_process_data.py", config_path, "--force")
+        assert first.returncode == 0, first.stderr
+        output = tmp_project / "data" / "processed" / "processed_data.csv"
+        before = output.read_bytes()
+        modified = output.stat().st_mtime_ns
+        second = run_script(SCRIPTS / "01_process_data.py", config_path)
+        assert second.returncode == 0, second.stderr
+        assert "already exists, skipping" in second.stdout.lower()
+        assert output.read_bytes() == before
+        assert output.stat().st_mtime_ns == modified
 
     def test_no_raw_files_exits_cleanly(self, tmp_project: Path) -> None:
         """Stage 1 with an empty raw dir should exit 0 (warns, doesn't crash)."""
@@ -121,6 +130,87 @@ class TestAnalysis:
         summary = tmp_project / "results" / "tables" / "summary_statistics.csv"
         assert summary.exists()
         assert summary.stat().st_size > 0
+
+    def test_correlation_includes_the_documented_summary(
+        self, tmp_project: Path, sample_raw_csv: Path
+    ) -> None:
+        self._prepare(tmp_project, sample_raw_csv)
+        config_path = tmp_project / "config" / "default.yaml"
+        config = yaml.safe_load(config_path.read_text())
+        config["analysis"]["method"] = "correlation"
+        config_path.write_text(yaml.safe_dump(config))
+        result = run_script(SCRIPTS / "02_analyze_results.py", config_path)
+        assert result.returncode == 0, result.stderr
+        tables = tmp_project / "results" / "tables"
+        for name in ("correlation_matrix.csv", "summary_statistics.csv"):
+            assert (tables / name).stat().st_size > 0
+
+    def test_pca_on_synthetic_data_with_missing_values(self, tmp_project: Path) -> None:
+        config_path = tmp_project / "config" / "default.yaml"
+        config = yaml.safe_load(config_path.read_text())
+        config["processing"].update(min_sample_count=5, missing_fraction_max=0.2)
+        config["analysis"]["method"] = "pca"
+        config_path.write_text(yaml.safe_dump(config))
+        for script in ("99_create_synthetic_data.py", "01_process_data.py", "02_analyze_results.py"):
+            run = run_script(SCRIPTS / script, config_path)
+            assert run.returncode == 0, run.stderr
+
+        data = pd.read_csv(tmp_project / "data/processed/processed_data.csv")
+        numeric = data.select_dtypes(include="number")
+        assert numeric.isna().any().all()
+        tables = tmp_project / "results/tables"
+        summary = json.loads((tables / "pca_summary.json").read_text())
+        assert "error" not in summary
+        assert summary == json.loads((tables / "analysis_metadata.json").read_text())["pca"]
+        ratios = summary["explained_variance_ratio"]
+        assert summary["n_components"] == len(ratios) == 3
+        assert all(0 <= ratio <= 1 for ratio in ratios)
+        assert 0 < summary["total_variance_explained"] <= 1
+        assert sum(ratios) == pytest.approx(summary["total_variance_explained"])
+
+    def test_pca_uses_column_means_only_for_the_pca_matrix(self) -> None:
+        from template_bioinformatics_project.analysis import compute_pca_summary
+
+        data = pd.DataFrame({"x": [1, 3, None, None], "y": [None, None, 2, 6], "empty": [float("nan")] * 4})
+        original = data.copy()
+        result = compute_pca_summary(data, 3)
+        # Centered columns are orthogonal with squared lengths 2 and 8.
+        assert result["n_components"] == 2
+        assert result["explained_variance_ratio"] == pytest.approx([0.8, 0.2])
+        pd.testing.assert_frame_equal(data, original)
+
+    @pytest.mark.parametrize(
+        ("csv", "reason", "n_numeric"),
+        [
+            ("id,label\na,left\nb,right\n", "Insufficient numeric columns", 0),
+            ("x,y\n", "Insufficient numeric columns", 0),
+            ("x,y\n1,\n2,\n", "Insufficient numeric columns", 2),
+            ("x,y\n1,2\n", "Insufficient rows", 2),
+            ("x,y\n1,2\n1,2\n", "No variance", 2),
+        ],
+    )
+    def test_pca_reports_unusable_input(
+        self, tmp_project: Path, csv: str, reason: str, n_numeric: int
+    ) -> None:
+        config_path = tmp_project / "config" / "default.yaml"
+        config = yaml.safe_load(config_path.read_text())
+        config["analysis"]["method"] = "pca"
+        config_path.write_text(yaml.safe_dump(config))
+        (tmp_project / "data/processed/processed_data.csv").write_text(csv)
+        run = run_script(SCRIPTS / "02_analyze_results.py", config_path)
+        assert run.returncode == 0, run.stderr
+        tables = tmp_project / "results/tables"
+        result = json.loads((tables / "pca_summary.json").read_text())
+        metadata = json.loads((tables / "analysis_metadata.json").read_text())
+        assert metadata["pca"] == result
+        assert metadata["n_numeric_cols"] == n_numeric
+        assert set(result) == {"error"}
+        assert reason in result["error"]
+        assert f"PCA unavailable ({result['error']})" in run.stdout
+        summary = pd.read_csv(tables / "summary_statistics.csv", index_col=0)
+        assert list(summary) == ["count", "mean", "std", "min", "25%", "50%", "75%", "max", "cv"]
+        assert len(summary) == n_numeric
+        assert "variance explained" not in run.stdout
 
     def test_produces_metadata_json(
         self, tmp_project: Path, sample_raw_csv: Path

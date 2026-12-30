@@ -37,7 +37,7 @@ From the repository root:
 
 ```bash
 uv run python scripts/rna/validate_configs.py
-uv run python -m pytest -q --run-slow
+uv run python -m pytest -q
 ```
 
 The command output, interpreter, Amalgkit version, repository revision, data

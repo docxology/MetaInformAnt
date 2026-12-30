@@ -1,5 +1,5 @@
 # Compliance profile for docxology public repositories.
-# Read by scripts/check_compliance.py; keep in sync with docs/repository-standard.md.
+# The local checks are documented in docs/repository-standard.md.
 standard: docxology-public-repository-standard
 standard_version: "0.1.0"
 inherits: docxology/template
@@ -51,12 +51,13 @@ versioning:
     - pyproject.toml
     - CITATION.cff
     - CHANGELOG.md
-    - src/<package>/__init__.py
+    - src/metainformant/__init__.py
+    - codemeta.json
 
 api_docs:
   directory: docs/api
   generated_index: docs/api/index.md
-  command: "python scripts/build_api_docs.py --check"
+  command: "uv run --no-sync python docs/api/generate.py --check"
 
 severity_levels:
   - critical

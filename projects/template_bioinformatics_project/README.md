@@ -22,7 +22,7 @@ The numbered scripts in `scripts/` are lightweight wrappers that load configurat
 -**Idempotent stages** — safe to re-run; existing outputs are preserved unless `--force`
 -**Real-Implementation testing** — tests run real code on synthetic data, no patching
 -**Config-driven** — all paths and thresholds in `config/default.yaml`; no hardcoding
--**uv-managed** — reproducible environment via `pyproject.toml` + lockfile
+- **uv-managed** — dependencies are declared in `pyproject.toml`.
 
 ---
 
@@ -222,7 +222,7 @@ Tests cover:
 1. **No Hardcoding** — all paths and thresholds route through `config/default.yaml`.
 2. **Immutability** — `data/raw/` contents are never modified by any script.
 3. **Traceability** — structured logs in `logs/` record inputs, outputs, and timing per run.
-4. **Lockfiles** — `uv.lock` pins exact dependency versions for reproducible environments.
+4. **Lockfiles** — The template ships without `uv.lock`. In a standalone fork, run `uv lock`, commit the generated file and use `uv sync --locked` to reproduce the resolution.
 5. **Provenance** — `data/raw/metadata.yaml` documents data origin and acquisition date.
 6. **Version control** — tag releases with `git tag v1.0.0` and record commit hashes in reports.
 

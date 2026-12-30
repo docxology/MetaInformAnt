@@ -72,7 +72,7 @@ class TestClassifyProteinFamily:
         assert result["family"] in {"Protein kinase", "RNA-binding protein"}
         # The runner-up should appear in alternatives
         alt_names = {a["family"] for a in result["alternative_families"]}
-        assert result["family"] not in alt_names or True  # alternatives may include the other
+        assert result["family"] not in alt_names
         families_seen = {result["family"]} | alt_names
         assert {"Protein kinase", "RNA-binding protein"} <= families_seen
 

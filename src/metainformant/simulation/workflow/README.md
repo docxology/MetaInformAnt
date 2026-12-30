@@ -17,7 +17,7 @@ End-to-end simulation workflow orchestration with configuration, execution, vali
 | `run_simulation_workflow()` | Execute complete simulation pipeline from config |
 | `run_benchmark_simulation()` | Run simulation with timing and performance metrics |
 | `validate_simulation_output()` | Check simulation output against validation criteria |
-| `calibrate_simulation_parameters()` | Optimize parameters to match target statistics |
+| `calibrate_simulation_parameters()` | Requires a caller-supplied `fitness_function`. Omitting it or passing `None` raises `ValueError`. |
 
 ## Usage
 

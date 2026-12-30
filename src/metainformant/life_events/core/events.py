@@ -119,7 +119,7 @@ class EventSequence:
             New EventSequence with filtered events
         """
         filtered_events = [e for e in self.events if e.domain == domain]
-        return EventSequence(self.person_id, filtered_events)
+        return EventSequence(self.person_id, filtered_events, metadata=self.metadata.copy())
 
     def filter_by_time_range(self, start: datetime | float, end: datetime | float) -> EventSequence:
         """Filter events by time range.
@@ -136,7 +136,7 @@ class EventSequence:
         if isinstance(end, (int, float)):
             end = datetime.fromtimestamp(end)
         filtered_events = [e for e in self.events if start <= e.timestamp <= end]
-        return EventSequence(self.person_id, filtered_events)
+        return EventSequence(self.person_id, filtered_events, metadata=self.metadata.copy())
 
     def get_event_types(self) -> List[str]:
         """Get list of unique event types."""
@@ -243,9 +243,7 @@ class EventDatabase:
             New EventDatabase with filtered sequences
         """
         filtered_sequences = [seq.filter_by_domain(domain) for seq in self.sequences]
-        # Remove empty sequences
-        # filtered_sequences = [seq for seq in filtered_sequences if len(seq) > 0]
-        return EventDatabase(filtered_sequences)
+        return EventDatabase(filtered_sequences, metadata=self.metadata.copy())
 
     def filter_by_time_range(self, start: datetime, end: datetime) -> EventDatabase:
         """Filter all sequences to events within time range.
@@ -258,9 +256,7 @@ class EventDatabase:
             New EventDatabase with filtered sequences
         """
         filtered_sequences = [seq.filter_by_time_range(start, end) for seq in self.sequences]
-        # Remove empty sequences
-        # filtered_sequences = [seq for seq in filtered_sequences if len(seq) > 0]
-        return EventDatabase(filtered_sequences)
+        return EventDatabase(filtered_sequences, metadata=self.metadata.copy())
 
     def get_statistics(self) -> Dict[str, Any]:
         """Get database statistics.
@@ -309,7 +305,7 @@ class EventDatabase:
         Args:
             path: Output file path
         """
-        data = {"sequences": [seq.to_dict() for seq in self.sequences], "statistics": self.get_statistics()}
+        data = self.to_dict()
 
         with open(path, "w") as f:
             json.dump(data, f, indent=2, default=str)

@@ -14,7 +14,7 @@ Comprehensive pytest test suite for METAINFORMANT. Contains real-implementation 
 ```
 tests/
  conftest.py # Global fixtures and pytest configuration
- conftest_examples.py # Fixtures for example validation
+ other/test_examples.py # Example validation tests
  data/ # Real test data fixtures (not mocks)
  core/ # Core-specific test modules
  rna/ # RNA-specific test modules

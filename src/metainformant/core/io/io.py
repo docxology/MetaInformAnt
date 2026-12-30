@@ -8,6 +8,8 @@ import os
 import stat
 import tomllib
 from collections.abc import Sequence
+from contextlib import contextmanager
+from itertools import chain
 from pathlib import Path
 from typing import IO, Any, Iterable, Iterator, Mapping, cast
 
@@ -35,6 +37,31 @@ def open_text_auto(path: str | Path, mode: str = "rt", encoding: str = "utf-8") 
         gz = cast("IO[bytes]", gzip.open(p, mode.replace("t", "")))
         return io.TextIOWrapper(gz, encoding=encoding)
     return cast("io.TextIOBase", open(p, mode, encoding=encoding))
+
+
+@contextmanager
+def _open_text_writer(path: Path, *, atomic: bool) -> Iterator[io.TextIOBase]:
+    """Finish the destination's text or gzip stream before publishing the file."""
+    if not atomic:
+        with open_text_auto(path, mode="wt") as stream:
+            yield stream
+        return
+
+    compressed = path.suffix == ".gz"
+    with atomic_write(path, mode="wb" if compressed else "w") as handle:
+        if compressed:
+            with gzip.open(handle, "wt", encoding="utf-8") as compressed_stream:
+                yield compressed_stream
+        else:
+            yield handle
+
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            return
+        if stat.S_ISREG(mode):
+            handle.flush()
+            os.fchmod(handle.fileno(), stat.S_IMODE(mode))
 
 
 # JSON utilities
@@ -85,32 +112,9 @@ def dump_json(obj: Any, path: str | Path, *, indent: int | None = None, atomic: 
     p = Path(path)
     ensure_directory(p.parent)
 
-    # Check if path ends with .gz to determine compression
-    is_gzipped = p.suffix == ".gz"
-
     try:
-        if atomic:
-            with atomic_write(p, mode="wb" if is_gzipped else "w") as fh:
-                if is_gzipped:
-                    with gzip.open(fh, "wt", encoding="utf-8") as compressed:
-                        json.dump(obj, compressed, indent=indent, sort_keys=True)
-                else:
-                    json.dump(obj, fh, indent=indent, sort_keys=True)
-                destination_mode: int | None
-                try:
-                    destination_mode = p.lstat().st_mode
-                except FileNotFoundError:
-                    destination_mode = None
-                if destination_mode is not None and stat.S_ISREG(destination_mode):
-                    fh.flush()
-                    os.fchmod(fh.fileno(), stat.S_IMODE(destination_mode))
-        else:
-            if is_gzipped:
-                with gzip.open(p, "wt", encoding="utf-8") as fh:
-                    json.dump(obj, fh, indent=indent, sort_keys=True)
-            else:
-                with open_text_auto(p, mode="wt") as fh:
-                    json.dump(obj, fh, indent=indent, sort_keys=True)
+        with _open_text_writer(p, atomic=atomic) as fh:
+            json.dump(obj, fh, indent=indent, sort_keys=True)
     except Exception as e:
         raise CoreIOError(f"Failed to write JSON file {path}: {e}") from e
 
@@ -257,41 +261,11 @@ def write_jsonl(rows: Iterable[Mapping[str, Any]], path: str | Path, *, atomic: 
     ensure_directory(p.parent)
 
     try:
-        if atomic:
-            # Append .tmp so if the file ends in .gz, it ends in .gz.tmp
-            is_gzipped = p.suffix == ".gz"
-            temp_path = p.with_name(p.name + ".tmp")
-
-            if is_gzipped:
-                import gzip
-
-                with gzip.open(temp_path, "wt", encoding="utf-8") as fh:
-                    for row in rows:
-                        fh.write(json.dumps(dict(row)))
-                        fh.write("\n")
-            else:
-                with open_text_auto(temp_path, mode="wt") as fh:
-                    for row in rows:
-                        fh.write(json.dumps(dict(row)))
-                        fh.write("\n")
-            temp_path.replace(p)
-        else:
-            is_gzipped = p.suffix == ".gz"
-            if is_gzipped:
-                import gzip
-
-                with gzip.open(p, "wt", encoding="utf-8") as fh:
-                    for row in rows:
-                        fh.write(json.dumps(dict(row)))
-                        fh.write("\n")
-            else:
-                with open_text_auto(p, mode="wt") as fh:
-                    for row in rows:
-                        fh.write(json.dumps(dict(row)))
-                        fh.write("\n")
+        with _open_text_writer(p, atomic=atomic) as fh:
+            for row in rows:
+                fh.write(json.dumps(dict(row)))
+                fh.write("\n")
     except Exception as e:
-        if atomic:
-            temp_path.unlink(missing_ok=True)
         raise CoreIOError(f"Failed to write JSONL file {path}: {e}") from e
 
 
@@ -304,11 +278,11 @@ def read_delimited(path: str | Path, *, delimiter: str = ",") -> Iterator[dict[s
         delimiter: Field delimiter (default: comma for CSV, use "\\t" for TSV)
 
     Yields:
-        Dictionary for each row with column names as keys
+        A dictionary of strings for each row, with missing fields filled with empty strings.
 
     Raises:
         FileNotFoundError: If file does not exist
-        IOError: If file read fails
+        IOError: If reading fails, header names repeat or a record has surplus fields
     """
     p = Path(path)
     if not p.exists():
@@ -316,9 +290,19 @@ def read_delimited(path: str | Path, *, delimiter: str = ",") -> Iterator[dict[s
 
     try:
         with open_text_auto(p, mode="rt") as fh:
-            reader = csv.DictReader(fh, delimiter=delimiter)
-            for row in reader:
-                yield {k: (v if v is not None else "") for k, v in row.items()}
+            reader = csv.reader(fh, delimiter=delimiter)
+            header = next(reader, [])
+            if len(set(header)) != len(header):
+                raise ValueError(f"duplicate column name in header at line {reader.line_num}")
+            for fields in reader:
+                if not fields:
+                    continue
+                if len(fields) > len(header):
+                    raise ValueError(
+                        f"surplus fields at line {reader.line_num} (expected {len(header)}, got {len(fields)})"
+                    )
+                fields.extend([""] * (len(header) - len(fields)))
+                yield dict(zip(header, fields, strict=True))
     except Exception as e:
         raise CoreIOError(f"Failed to read delimited file {path}: {e}") from e
 
@@ -343,43 +327,24 @@ def write_delimited(
     """
     p = Path(path)
     ensure_directory(p.parent)
-    temp_path: Path | None = None
 
     try:
-        rows_iter = iter(rows)
+        iterator = iter(rows)
         try:
-            first = next(rows_iter)
+            first = next(iterator)
         except StopIteration:
-            # create empty file
-            if atomic:
-                temp_path = p.with_suffix(p.suffix + ".tmp")
-                temp_path.write_text("")
-                temp_path.replace(p)
-            else:
-                p.write_text("")
-            return
+            # Closing the stream also finishes an empty gzip member.
+            with _open_text_writer(p, atomic=atomic):
+                return
 
+        # Direct writes truncate on open. Read the first row and header first.
         fieldnames = list(first.keys())
-
-        if atomic:
-            temp_path = p.with_suffix(p.suffix + ".tmp")
-            with open_text_auto(temp_path, mode="wt") as fh:
-                writer = csv.DictWriter(fh, fieldnames=fieldnames, delimiter=delimiter)
-                writer.writeheader()
-                writer.writerow({k: first.get(k, "") for k in fieldnames})
-                for row in rows_iter:
-                    writer.writerow({k: row.get(k, "") for k in fieldnames})
-            temp_path.replace(p)
-        else:
-            with open_text_auto(p, mode="wt") as fh:
-                writer = csv.DictWriter(fh, fieldnames=fieldnames, delimiter=delimiter)
-                writer.writeheader()
-                writer.writerow({k: first.get(k, "") for k in fieldnames})
-                for row in rows_iter:
-                    writer.writerow({k: row.get(k, "") for k in fieldnames})
+        with _open_text_writer(p, atomic=atomic) as fh:
+            writer = csv.DictWriter(fh, fieldnames=fieldnames, delimiter=delimiter)
+            writer.writeheader()
+            for row in chain((first,), iterator):
+                writer.writerow({k: row.get(k, "") for k in fieldnames})
     except Exception as e:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
         raise CoreIOError(f"Failed to write delimited file {path}: {e}") from e
 
 

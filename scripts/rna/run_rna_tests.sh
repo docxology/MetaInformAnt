@@ -15,7 +15,7 @@ echo ""
 
 # Check if pytest-cov is available
 if uv run python -c "import pytest_cov" 2>/dev/null; then
-    COV_OPTS="--cov=src/metainformant/rna/workflow --cov=src/metainformant/rna/amalgkit --cov=src/metainformant/rna/steps --cov-report=html --cov-report=term-missing"
+    COV_OPTS="--cov=src/metainformant/rna/workflow --cov=src/metainformant/rna/amalgkit --cov=src/metainformant/rna/steps --cov-report=html:output/coverage_html --cov-report=term-missing"
     echo "✓ Coverage reporting enabled"
 else
     COV_OPTS=""

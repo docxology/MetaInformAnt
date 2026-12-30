@@ -15,12 +15,14 @@ uv venv --python "$python_version" "$tmp_dir/venv"
 uv pip install --python "$tmp_dir/venv/bin/python" "$wheel_path"
 
 "$tmp_dir/venv/bin/python" - <<'PY'
+from importlib.metadata import version
+
 import metainformant
 from metainformant.core.io import paths
 from metainformant.core.utils import config
 from metainformant.dna.sequence import core
 
-assert metainformant.__version__ == "0.4.0"
+assert metainformant.__version__ == version("metainformant")
 assert callable(paths.get_project_root)
 assert callable(config.load_mapping_from_file)
 assert callable(core.gc_content)

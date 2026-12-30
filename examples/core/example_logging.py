@@ -76,7 +76,7 @@ def main():
         step_time = simulate_analysis_step(step_name, duration)
         total_time += step_time
 
-    file_logger.info(".2f")
+    file_logger.info(f"Total workflow time: {total_time:.2f} seconds")
 
     # 5. Metadata logging
     print("\n5. Demonstrating metadata logging...")
@@ -143,7 +143,7 @@ def main():
     gc_content, gc_time = time_operation("GC content calculation", lambda: calculate_gc_content(sequences))
     motif_count, motif_time = time_operation("motif finding", lambda: find_motifs(sequences))
 
-    file_logger.info(".2f")
+    file_logger.info(f"Timed operations took {load_time + gc_time + motif_time:.6f} seconds")
     file_logger.info(f"Found {motif_count} motif occurrences")
 
     # 9. Create summary

@@ -82,4 +82,4 @@ Replace calls to `metainformant.core.*` with the appropriate domain module (e.g.
 
 ## Versioning
 
-This template uses CalVer (`YYYY.MM.DD`) in `pyproject.toml`. When forking, reset to `0.1.0` and adopt SemVer for your project-specific releases.
+The template uses Semantic Versioning. Both `pyproject.toml` and `CHANGELOG.md` record the initial release as `0.1.0`. Keep these version numbers aligned in forks.

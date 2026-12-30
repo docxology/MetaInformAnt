@@ -31,16 +31,16 @@ Unified file I/O (JSON, YAML, TOML, CSV, Parquet, JSONL), path management with s
 | `expand_and_resolve()` | Expand ~ and resolve to absolute path |
 | `is_within()` | Security check: verify a path stays under a parent |
 | `read_csv()` / `write_csv()` | CSV read/write (pandas when available, native fallback otherwise) |
-| `JsonCache` | TTL-aware JSON object cache backed by filesystem |
+| `JsonCache` | Files use the full key digest. A zero TTL expires immediately. |
 | `get_disk_usage()` | Total, used, and free space for a given path |
 | `ensure_disk_space()` | Abort early if insufficient disk space |
 | `cleanup_old_files()` | Remove files older than a specified age |
 | `download_with_progress()` | HTTP(S)/FTP/file download with heartbeat file, retries and HTTP Range resume; a destination that already has the full size counts as downloaded, and a string ending in `/` names a directory (see [Downloads](../../../../docs/core/download.md)) |
 
-## Atomic JSON publication
+## Atomic JSON and table publication
 
-`dump_json(..., atomic=True)` uses the existing atomic helper's unique owner-only
-temporary file in the target directory. Plain and gzip writers close a complete
+`dump_json`, `write_jsonl` and `write_delimited` use a unique owner-only
+temporary file in the target directory by default. Plain and gzip writers close a complete
 value before replacing the destination. Existing regular destination permission
 bits are retained at publication; new destinations remain owner-only. Concurrent
 writes publish complete values with the last replacement winning; a serialization

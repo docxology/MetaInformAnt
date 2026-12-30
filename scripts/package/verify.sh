@@ -461,7 +461,7 @@ main() {
         print_status "ERROR" "Some components are missing or misconfigured"
         if [[ $FIX_MODE -eq 1 ]]; then
             echo ""
-            print_status "INFO" "Run again with --fix to attempt automatic fixes"
+            print_status "INFO" "Automatic fixes were attempted. Resolve the remaining issues manually."
         else
             echo ""
             echo "To fix issues automatically:"

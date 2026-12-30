@@ -152,11 +152,11 @@ def compare_validation_strategies(
 
 Score one model under several validation strategies. `model_factory()` returns a fresh model for each strategy, and `strategies` defaults to `["holdout", "5fold_cv", "10fold_cv", "stratified_5fold"]`:
 
-- `"holdout"`: one stratified 80/20 split (`train_test_split_biological(test_size=0.2)`).
+- `"holdout"`: one 80/20 split, stratified for classification-like targets (`train_test_split_biological(test_size=0.2)`).
 - `"<k>fold_cv"` (for example `"5fold_cv"` or `"10fold_cv"`): k-fold cross-validation with `cross_validation_scores(cv=k)`; the folds are stratified for classification-like targets.
-- `"stratified_5fold"`: shuffled stratified 5-fold cross-validation (`cross_validation_scores(cv=5, stratified=True)`), mean accuracy over the folds.
+- `"stratified_5fold"`: shuffled 5-fold cross-validation, stratified only for classification-like targets.
 
-Returns `comparison` (each strategy mapped to `{"strategy", "score"}`, or to `{"error": message}` when it failed; an unknown strategy name is reported this way too), `best_strategy` (the strategy with the highest score, `None` when every strategy failed) and `strategies_tested`. The score is the accuracy of a classification-like target (fewer than 20 unique values); the holdout of a target with 20 or more unique values reports R-squared.
+Returns `comparison` (each strategy mapped to `{"strategy", "score"}`, or to `{"error": message}` when it failed; an unknown strategy name is reported this way too), `best_strategy` (the strategy with the highest score, `None` when every strategy failed) and `strategies_tested`. All strategies use accuracy for fewer than 20 distinct target values and R-squared otherwise. Cross-validation reports the mean over folds. Missing or non-finite scores produce an error and are excluded from selection.
 
 ### cross_validate_biological
 

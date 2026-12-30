@@ -29,7 +29,7 @@ Reads the processed dataset from Stage 1 and computes statistical summaries, opt
 
 | Key | Default | Effect |
 | :--- | :--- | :--- |
-| `analysis.method` | `"summary"` | `summary` (stats + correlation), `correlation` (correlation only), `pca` |
+| `analysis.method` | `"summary"` | All methods write statistics. `summary` and `correlation` add correlations, `pca` adds PCA. |
 | `analysis.n_components` | `10` | PCA components to retain (PCA mode only) |
 | `analysis.significance_threshold` | `0.05` | Alpha (reserved for domain fork extension) |
 | `analysis.correction` | `"bonferroni"` | Multiple-testing method (reserved for domain fork extension) |
@@ -54,17 +54,27 @@ uv run scripts/02_analyze_results.py --config config/pca_experiment.yaml
 Runs both descriptive statistics **and** Pearson correlation matrix.
 
 ### `correlation`
-Runs Pearson correlation matrix only (faster for large feature sets).
+Writes the same summary statistics and Pearson matrix as `summary`. The selected method is recorded in `analysis_metadata.json`.
 
 ### `pca`
-Runs SVD-based PCA (no scikit-learn dependency). Outputs:
-- `n_components` principal component explained variance ratios
-- `total_variance_explained`: sum of retained variance
-- Written to `results/tables/pca_summary.json`
+Writes summary statistics and runs SVD-based PCA without scikit-learn.
+For PCA only, the template skips entirely missing numeric columns and
+fills each remaining gap with that column's observed mean before centering.
+The processed CSV stays unchanged. Summary statistics use the observed values.
+Mean imputation can reduce the measured variance.
+
+`results/tables/pca_summary.json` reports the retained component count
+(`n_components`), the variance fraction for each component
+(`explained_variance_ratio`) and their sum (`total_variance_explained`).
+If PCA is unavailable, the file contains an `error` and the log gives the
+reason. Both outcomes also appear under `pca` in `analysis_metadata.json`.
+For text-only or header-only input, `summary_statistics.csv` contains just the
+header. The metadata records zero numeric columns and both JSON files report
+that PCA needs more numeric columns.
 
 ## Idempotency
 
-Checks for `results/tables/summary_statistics.csv`. Skips if present unless `--force` is passed.
+Checks for `results/tables/summary_statistics.csv`. Skips if present unless `--force` is passed. Use `--force` after changing methods.
 
 ## Extension Hooks
 
@@ -80,5 +90,6 @@ from metainformant.ml.models.classification import create_biological_classifier,
 | Symptom | Cause | Fix |
 | :--- | :--- | :--- |
 | Exits non-zero | Stage 1 not run | Run `01_process_data.py` first |
-| `Insufficient numeric columns for PCA` | All columns non-numeric or missing | Check raw data schema |
+| `Insufficient numeric columns for PCA` | Fewer than two numeric columns have observations | Check the processed columns and their missing values |
+| `Insufficient rows for PCA` or `No variance for PCA` | Fewer than two rows or no variation within any column | Check row counts and the spread of observed values |
 | All correlations NaN | Data not normalised | Enable `processing.normalize: true` in config |

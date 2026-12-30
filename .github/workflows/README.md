@@ -29,7 +29,7 @@ This document describes the CI/CD workflows for the MetaInformAnt project.
 
 | Job | Description |
 |-----|-------------|
-| `build` | Build wheel/sdist and install the wheel on Python 3.14 and 3.15 |
+| `build` | Build the requested formats and install the sdist for `sdist-only`, or the wheel otherwise, on Python 3.14 and 3.15 |
 | `build-validation` | Install and validate package in clean env |
 | `summary` | Report overall status |
 
@@ -47,7 +47,7 @@ This document describes the CI/CD workflows for the MetaInformAnt project.
 
 - Push to `main` or `develop`
 - Pull requests to `main` or `develop`
-- Manual dispatch with test type option
+- Manual dispatch with `fast`, `network` or `external` runs only those matrix jobs. The default `all`, push and pull-request runs include all seven combinations and the supporting jobs.
 
 ### Jobs
 
@@ -100,18 +100,18 @@ on 3.15 (ray has no cp315 wheels), so the network, external and all lanes run on
 ### Triggers
 
 - GitHub release published (full validation, production publish for non-prereleases)
-- Manual dispatch (test/production)
+- Manual dispatch to TestPyPI only
 
 ### Jobs
 
 | Job | Description |
 |-----|-------------|
-| `release-validation` | Extract and validate version |
+| `release-validation` | Match the release tag and prerelease flag to the parsed package version. A mismatch stops publication. |
 | `build-release` | Build distribution packages |
 | `build-docs` | Generate Sphinx documentation |
 | `install-smoke` | Install the built wheel in clean Python 3.14 and 3.15 environments |
-| `publish-test` | Upload to TestPyPI (prereleases) |
-| `publish-production` | Upload to PyPI (releases) |
+| `publish-test` | Upload prereleases and manual builds to TestPyPI |
+| `publish-production` | Upload stable published releases to PyPI |
 | `deploy-docs` | Deploy to GitHub Pages |
 | `summary` | Report overall status |
 

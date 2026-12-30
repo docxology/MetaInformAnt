@@ -362,6 +362,7 @@ def compare_validation_strategies(
         strategies = ["holdout", "5fold_cv", "10fold_cv", "stratified_5fold"]
 
     results: Dict[str, Any] = {}
+    metric = "accuracy" if len(np.unique(y)) < 20 else "r2"
 
     for strategy in strategies:
         try:
@@ -373,27 +374,23 @@ def compare_validation_strategies(
                 model.fit(X_train, y_train)
                 y_pred = model.predict(X_test)
 
-                if len(np.unique(y)) < 20:  # Classification
-                    score = accuracy_score(y_test, y_pred)
-                else:  # Regression
-                    score = r2_score(y_test, y_pred)
+                score = accuracy_score(y_test, y_pred) if metric == "accuracy" else r2_score(y_test, y_pred)
 
-            elif strategy.endswith("fold_cv"):
-                # Strategies look like "5fold_cv"; the fold count precedes "fold".
-                cv_folds = int(strategy.split("fold")[0])
-                scores = cross_validation_scores(model_factory(), X, y, cv=cv_folds, random_state=random_state)
-                score = scores.get("accuracy", scores.get("r2", np.array([0]))).mean()
-
-            elif strategy == "stratified_5fold":
-                # ``cv`` is the number of folds; cross_validation_scores builds the shuffled StratifiedKFold itself
+            elif strategy.endswith("fold_cv") or strategy == "stratified_5fold":
+                # cross_validation_scores stratifies classification targets only.
+                cv_folds = 5 if strategy == "stratified_5fold" else int(strategy.split("fold")[0])
                 scores = cross_validation_scores(
-                    model_factory(), X, y, cv=5, stratified=True, random_state=random_state
-                )
-                score = scores.get("accuracy", np.array([0])).mean()
+                    model_factory(), X, y, cv=cv_folds, scoring=metric, random_state=random_state
+                )[metric]
+                if not scores.size or not np.isfinite(scores).all():
+                    raise ValueError(f"Missing or non-finite {metric} fold scores")
+                score = scores.mean()
 
             else:
                 raise ValueError(f"Unknown strategy: {strategy}")
 
+            if not np.isfinite(score):
+                raise ValueError(f"Non-finite {metric} score")
             results[strategy] = {
                 "score": float(score),
                 "strategy": strategy,

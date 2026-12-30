@@ -40,7 +40,15 @@ class ExampleTester:
 
         if not examples:
             return {
-                "summary": {"total": 0, "passed": 0, "failed": 0, "error": 0, "timeout": 0},
+                "summary": {
+                    "total": 0,
+                    "passed": 0,
+                    "failed": 0,
+                    "error": 0,
+                    "timeout": 0,
+                    "success_rate": 0.0,
+                    "total_execution_time": 0.0,
+                },
                 "results": [],
                 "error": f"No examples found{' for domain ' + self.domain_filter if self.domain_filter else ''}",
             }
@@ -127,6 +135,9 @@ def main():
 
         # Exit with appropriate code
         summary = results["summary"]
+        if results.get("error") or summary["total"] == 0:
+            print(results.get("error") or "No examples were run", file=sys.stderr)
+            sys.exit(1)
         if summary["passed"] == summary["total"]:
             print("🎉 All examples passed!")
             sys.exit(0)

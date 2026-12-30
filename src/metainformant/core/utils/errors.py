@@ -275,7 +275,10 @@ def validate_type(value: Any, expected_type: type | tuple[type, ...], name: str 
     Raises:
         ValidationError: If value is not of expected type
     """
-    if not isinstance(value, expected_type):
+    # bool subclasses int, but a numeric field must opt into boolean values.
+    types = expected_type if isinstance(expected_type, tuple) else (expected_type,)
+    implicit_bool = isinstance(value, bool) and int in types and bool not in types
+    if implicit_bool or not isinstance(value, expected_type):
         type_names = (
             expected_type.__name__ if isinstance(expected_type, type) else ", ".join(t.__name__ for t in expected_type)
         )

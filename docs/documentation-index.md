@@ -1,4 +1,4 @@
-# Documentation index — compliance-MetaInformAnt
+# Documentation index — MetaInformAnt
 
 | Document | Purpose |
 | --- | --- |

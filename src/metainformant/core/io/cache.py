@@ -5,6 +5,7 @@ This module provides thread-safe JSON caching with automatic cleanup of expired 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
@@ -30,13 +31,13 @@ class CacheEntry:
         self.value = value
         self.created_at = time.time()
         self.ttl_seconds = ttl_seconds
-        self.expires_at = self.created_at + ttl_seconds if ttl_seconds else None
+        self.expires_at = self.created_at + ttl_seconds if ttl_seconds is not None else None
 
     def is_expired(self) -> bool:
         """Check if entry is expired."""
         if self.expires_at is None:
             return False
-        return time.time() > self.expires_at
+        return time.time() >= self.expires_at
 
     def time_to_expiry(self) -> float | None:
         """Get seconds until expiry, None if no expiration."""
@@ -60,7 +61,7 @@ class CacheEntry:
         entry.value = data["value"]
         entry.created_at = data["created_at"]
         entry.ttl_seconds = data["ttl_seconds"]
-        entry.expires_at = data["expires_at"]
+        entry.expires_at = entry.created_at if entry.ttl_seconds == 0 else data["expires_at"]
         return entry
 
 
@@ -101,11 +102,10 @@ class JsonCache:
 
     def _get_cache_path(self, key: str) -> Path:
         """Get filesystem path for cache key."""
-        # Sanitize key for filesystem
-        safe_key = "".join(c for c in key if c.isalnum() or c in "._-")
-        if not safe_key:
-            safe_key = "default"
-        return self.cache_dir / f"{safe_key}.json"
+        # The separator cannot occur in legacy, lossy filenames. Never guess
+        # which original key an existing sanitized file belonged to.
+        digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        return self.cache_dir / f"key~{digest}.json"
 
     def get(self, key: str, default: Any = None) -> Any:
         """Retrieve value from cache.
@@ -338,17 +338,9 @@ def load_cached_json(
     Returns:
         Cached data or default
     """
-    # Initialize cache with provided TTL or default (which doesn't matter much if we're just reading)
-    # However, JsonCache uses ttl_seconds from init to set defaults for set(), but for get() it uses the stored ttl.
-    # The test expects load_cached_json(..., ttl_seconds=0) to return None (expired).
-    # This implies that the 'ttl_seconds' arg here acts as an override or a check.
-    # If ttl_seconds is provided, we should probably check if age > ttl_seconds.
-
     cache = JsonCache(cache_dir)
-
-    # To support overriding TTL logic, we might need to access the entry directly
-    # JsonCache.get doesn't support TTL override.
-    # Let's manually check if needed.
+    if ttl_seconds is None:
+        return cache.get(key, default)
 
     with cache._lock:
         cache_path = cache._get_cache_path(key)
@@ -359,27 +351,9 @@ def load_cached_json(
             data = io.load_json(cache_path)
             entry = CacheEntry.from_dict(data)
 
-            # If ttl_seconds is passed, use it to check expiry relative to creation time
-            if ttl_seconds is not None:
-                age = time.time() - entry.created_at
-                if age > ttl_seconds:
-                    return default
-
-            # Also check stored expiry if no override provided?
-            # Or always check stored expiry?
-            # Standard behavior: stored TTL rules.
-            # But the test passes ttl_seconds=0 to force expiry.
-            # So if ttl_seconds is NOT None, we use IT as the limit.
-            # If it IS None, we use stored.
-
-            if ttl_seconds is not None:
-                # Override check
-                pass
-            elif entry.is_expired():
-                # Stored check
-                cache_path.unlink(missing_ok=True)
+            # A read override must never revive a zero-lifetime entry.
+            if entry.ttl_seconds == 0 or time.time() - entry.created_at >= ttl_seconds:
                 return default
-
             return entry.value
 
         except json.JSONDecodeError, KeyError, ValueError, OSError:

@@ -183,10 +183,12 @@ def verify_checksum_file(path: Path) -> bool:
     for algorithm in ("sha256", "md5"):
         sidecar = path.parent / f"{path.name}.{algorithm}"
         if sidecar.is_file():
-            content = sidecar.read_text(encoding="utf-8").strip()
-            # Standard format: "<hash>  <filename>" or just "<hash>"
-            expected_hash = content.split()[0]
-            return verify_checksum(path, expected_hash, algorithm)
+            # Standard format: "<hash>  <filename>" or just "<hash>".
+            fields = sidecar.read_text(encoding="utf-8").split(maxsplit=1)
+            if not fields:
+                logger.warning("Empty checksum sidecar: %s", sidecar)
+                return False
+            return verify_checksum(path, fields[0], algorithm)
 
     raise FileNotFoundError(f"No checksum sidecar file found for {path} (tried .sha256, .md5)")
 

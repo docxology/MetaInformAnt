@@ -212,7 +212,9 @@ Write YAML file.
 
 #### `read_delimited(path: str | Path, *, delimiter: str = ",") -> Iterator[dict[str, str]]`
 
-Read CSV/TSV file as a generator of row dictionaries.
+Read a CSV or TSV file as a generator of row dictionaries. Short records
+receive empty strings for missing values. Duplicate column names and rows
+wider than the header raise `IOError` with the file path and line number.
 
 **Parameters**:
 - `path`: File path (`.csv`, `.tsv`, `.csv.gz`, `.tsv.gz`)
@@ -239,7 +241,13 @@ for row in io.read_delimited("genes.tsv", delimiter="\t"):
 
 #### `write_delimited(rows: Iterable[Mapping[str, Any]], path: str | Path, *, delimiter: str = ",", atomic: bool = True) -> None`
 
-Write iterable of row dictionaries to CSV/TSV.
+Write an iterable of row dictionaries to CSV or TSV. The destination suffix
+selects gzip compression, including for an empty iterable. The default atomic
+mode closes the stream in a private temporary file before replacing the destination.
+With `atomic=False`, the writer reads the first row and its column names before
+opening the destination. A failure at that point preserves an existing file.
+Later failures can leave partial output. An empty iterable writes an empty file
+or a valid empty gzip stream.
 
 **Parameters**:
 - `rows`: Iterable of `dict` (or Mapping) objects
@@ -335,7 +343,8 @@ records = [{"id": 1, "value": "a"}, {"id": 2, "value": "b"}]
 io.write_jsonl(records, "output.jsonl")
 ```
 
-**Atomic**: Writes to `output.jsonl.tmp` then renames to prevent partial files.
+Each atomic writer owns a unique temporary file beside the destination.
+The last successful replacement wins. A failed write leaves the published file intact.
 
 ## Download Functions
 

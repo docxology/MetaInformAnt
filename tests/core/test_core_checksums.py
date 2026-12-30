@@ -639,3 +639,12 @@ class TestEdgeCases:
 
         assert md5_result == "d41d8cd98f00b204e9800998ecf8427e"
         assert sha256_result == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+
+@pytest.mark.parametrize("algorithm", ["md5", "sha256"])
+@pytest.mark.parametrize("content", ["", "   \t\n", "truncated  data.bin\n"])
+def test_corrupt_sidecar_fails_verification(tmp_path: Path, algorithm: str, content: str) -> None:
+    path = tmp_path / "data.bin"
+    path.write_bytes(b"payload")
+    write_checksum_file(path, algorithm).write_text(content)
+    assert verify_checksum_file(path) is False

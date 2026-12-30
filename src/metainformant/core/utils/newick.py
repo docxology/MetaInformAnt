@@ -12,6 +12,7 @@ and internal node names map to ``{child_name: branch_length}`` dicts.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Tuple
 
 Tree = Dict[str, Any]
@@ -24,7 +25,8 @@ def from_newick(newick_str: str) -> Tree:
     and unlabeled internal nodes (which receive auto-generated names).
 
     Args:
-        newick_str: Newick format string (must end with ``;``).
+        newick_str: Newick format string. Omitted lengths default to 0.0.
+            Supplied lengths must be finite numbers.
 
     Returns:
         Tree represented as nested dictionary consistent with this module.
@@ -112,8 +114,10 @@ def from_newick(newick_str: str) -> Tree:
             label = parts[0].strip()
             try:
                 bl = float(parts[1].strip())
-            except ValueError:
-                bl = None
+            except ValueError as exc:
+                raise ValueError(f"Invalid Newick branch length {parts[1]!r}") from exc
+            if not math.isfinite(bl):
+                raise ValueError(f"Non-finite Newick branch length {parts[1]!r}")
             return label, bl
         return s, None
 

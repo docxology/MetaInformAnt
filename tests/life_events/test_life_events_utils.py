@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
 from metainformant.life_events.core.events import Event, EventSequence
-from metainformant.life_events.core.utils import get_event_statistics, validate_sequence
+from metainformant.life_events.core.utils import generate_realistic_life_events, get_event_statistics, validate_sequence
 
 
 def test_load_sequences_from_json_database_format(tmp_path):
@@ -147,3 +147,13 @@ def test_get_event_statistics_empty():
 
     assert stats["total_sequences"] == 0
     assert stats["total_events"] == 0
+
+
+def test_generated_timestamps_span_years_and_respect_age_limits() -> None:
+    origin = datetime(1970, 1, 1)
+    events = generate_realistic_life_events(n_events=200, seed=42).events
+    assert events[0].timestamp == origin
+    assert events[-1].timestamp - events[0].timestamp > timedelta(days=60 * 365.25)
+    subset = generate_realistic_life_events(n_events=200, start_age=60, end_age=70, seed=42).events
+    assert subset
+    assert all(timedelta(days=60 * 365.25) <= e.timestamp - origin <= timedelta(days=70 * 365.25) for e in subset)

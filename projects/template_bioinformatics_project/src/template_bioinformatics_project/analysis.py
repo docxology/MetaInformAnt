@@ -14,6 +14,10 @@ import pandas as pd
 def compute_summary_statistics(df: pd.DataFrame) -> pd.DataFrame:
     """Return descriptive statistics for all numeric columns."""
     numeric = df.select_dtypes(include="number")
+    if numeric.shape[1] == 0:
+        # pandas cannot describe a table without columns. Keep the CSV schema
+        # so the selected method can still report why it was unavailable.
+        return pd.DataFrame(columns=["count", "mean", "std", "min", "25%", "50%", "75%", "max", "cv"])
     stats = numeric.describe().T
     stats["cv"] = stats["std"] / stats["mean"].abs()  # coefficient of variation
     return stats
@@ -28,19 +32,30 @@ def compute_pca_summary(df: pd.DataFrame, n_components: int) -> dict:
     """
     Compute PCA via SVD (no sklearn dependency) and return explained variance.
 
+    Skip entirely missing columns and fill gaps with the observed column
+    mean for PCA only. Return an error if variance cannot be estimated.
+
     Returns
     -------
     dict with keys: ``n_components``, ``explained_variance_ratio``, ``total_variance_explained``
     """
-    numeric = df.select_dtypes(include="number").dropna(axis=1)
+    numeric = df.select_dtypes(include="number").dropna(axis=1, how="all").astype(float)
     if numeric.shape[1] < 2:
         return {"error": "Insufficient numeric columns for PCA"}
+    if len(numeric) < 2:
+        return {"error": "Insufficient rows for PCA"}
+    if not (numeric.nunique() > 1).any():
+        return {"error": "No variance for PCA"}
 
-    X = numeric.values
+    X = numeric.fillna(numeric.mean()).to_numpy()
+    if not np.isfinite(X).all():
+        return {"error": "Non-finite values in PCA input"}
     X = X - X.mean(axis=0)
     _, s, _ = np.linalg.svd(X, full_matrices=False)
     variance = s ** 2 / (len(X) - 1)
     total = variance.sum()
+    if not np.isfinite(total) or total <= 0:
+        return {"error": "Invalid total variance for PCA"}
     n = min(n_components, len(variance))
     ratio = (variance[:n] / total).tolist()
     return {
@@ -101,8 +116,11 @@ def run_analysis(config: dict, logger: logging.Logger, force: bool = False) -> N
         pca_path = tables_dir / "pca_summary.json"
         with pca_path.open("w") as fh:
             json.dump(pca_result, fh, indent=2)
-        logger.info("PCA summary → %s  (%.1f%% variance explained)",
-                    pca_path, pca_result.get("total_variance_explained", 0) * 100)
+        if "error" in pca_result:
+            logger.warning("PCA unavailable (%s) → %s", pca_result["error"], pca_path)
+        else:
+            logger.info("PCA summary → %s  (%.1f%% variance explained)",
+                        pca_path, pca_result["total_variance_explained"] * 100)
         metadata["pca"] = pca_result
 
     # ── Write metadata ─────────────────────────────────────────────────────────

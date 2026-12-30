@@ -7,6 +7,7 @@ validation for configuration and data validation.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any, Callable
 
@@ -25,7 +26,7 @@ def validate_type(value: Any, expected_type: type | tuple[type, ...], name: str 
         value: Value to validate - can be any Python object
         expected_type: Expected type or tuple of types. Supports:
             - Single types: `int`, `str`, `Path`
-            - Type tuples: `(int, float)` for numeric types
+            - Type tuples: `(int, float)` for numeric types. Include `bool` explicitly to allow booleans.
             - Generic types via typing module
         name: Name of value for error message - used in ValidationError
             to provide context about which parameter failed
@@ -62,11 +63,14 @@ def validate_range(
         name: Name of value for error message
 
     Raises:
-        ValidationError: If value is outside range
+        ValidationError: If the value is outside the range or the value or either bound is NaN
 
     Example:
         validate_range(0.5, min_val=0.0, max_val=1.0, name="probability")
     """
+    for label, number in ((name, value), ("min_val", min_val), ("max_val", max_val)):
+        if number is not None and not isinstance(number, int) and math.isnan(number):
+            raise ValidationError(f"{label} cannot be NaN when validating {name}")
     if min_val is not None and value < min_val:
         raise ValidationError(f"{name} must be >= {min_val}, got {value}")
     if max_val is not None and value > max_val:

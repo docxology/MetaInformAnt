@@ -299,9 +299,6 @@ def pytest_addoption(parser):
     parser.addoption(
         "--no-external-tools", action="store_true", default=False, help="Skip tests that require external tools"
     )
-    parser.addoption(
-        "--run-slow", action="store_true", default=False, help="Run slow tests (by default they are skipped)"
-    )
 
 
 # Performance testing utilities

@@ -15,3 +15,7 @@ Simulation workflow sub-package.
 ### Exports
 - `__init__.py`
 - `workflow.py`
+
+`calibrate_simulation_parameters` requires a `fitness_function` keyword argument
+that scores a parameter dictionary against the supplied target. The function
+raises `ValueError` before sampling when the scorer is omitted or `None`.
