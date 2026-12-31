@@ -16,6 +16,37 @@ from typing import Any, Dict, List
 import pytest
 
 
+def test_example_sequences_complementarity_does_not_reuse_stale_scores():
+    """Unequal-length pairs must get None, never the previous pair's score (#292)."""
+    import importlib.util
+
+    repository = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location(
+        "example_sequences", repository / "examples/dna/example_sequences.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def score(seq1: str, seq2: str) -> float:
+        return 1.0 if len(seq1) == len(seq2) else 0.0
+
+    scores, high = module._compute_complementarity(
+        {"first": "ATCG", "second": "CGAT", "longer": "ATCGATCGATCG"}, score
+    )
+    assert scores["first_vs_second"] == 1.0
+    assert scores["first_vs_longer"] is None
+    assert scores["second_vs_longer"] is None
+    assert high == [("first", "second", 1.0)]
+
+    # A leading unequal-length pair must not raise UnboundLocalError either.
+    leading_scores, leading_high = module._compute_complementarity(
+        {"short": "ATCG", "long": "ATCGATCGATCG"}, score
+    )
+    assert leading_scores["short_vs_long"] is None
+    assert leading_high == []
+
+
 def test_workflow_example_creates_results_from_an_empty_working_directory(tmp_path):
     """A clean run must write observations derived from the actual project files."""
     import tomllib

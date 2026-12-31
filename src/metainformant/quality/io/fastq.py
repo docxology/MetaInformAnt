@@ -338,6 +338,12 @@ ILLUMINA_ADAPTERS = [
 def adapter_content(records: List[FastqRecord], adapters: List[str] | None = None) -> Dict[str, Any]:
     """Detect adapter content in sequences.
 
+    Each sample at ``pos`` percent of a read starts at that read's own base
+    offset ``int(pos / 100 * record.length)`` (0-based, so 0% starts at base 0)
+    and searches from there with a sliding match. ``base_offsets`` in each
+    position entry lists the unique base offsets actually sampled for the
+    batch.
+
     Args:
         records: List of FastqRecord objects
         adapters: List of adapter sequences to check (default: common Illumina adapters)
@@ -354,22 +360,22 @@ def adapter_content(records: List[FastqRecord], adapters: List[str] | None = Non
     results: Dict[str, Any] = {}
     for adapter in adapters:
         adapter_name = f"adapter_{len(results) + 1}"
-        adapter_length = len(adapter)
 
         positions = []
         for pos in range(0, 101, 10):  # Check every 10% of read length
-            pos_bp = max(1, int((pos / 100) * max(r.length for r in records)))
             count = 0
+            base_offsets = set()
 
             for record in records:
-                if pos_bp + adapter_length <= record.length:
-                    seq_slice = record.sequence[pos_bp : pos_bp + adapter_length]
-                    if adapter in seq_slice:
-                        count += 1
+                pos_bp = int((pos / 100) * record.length)
+                base_offsets.add(pos_bp)
+                if record.sequence.find(adapter, pos_bp) != -1:
+                    count += 1
 
             positions.append(
                 {
                     "position": pos,
+                    "base_offsets": sorted(base_offsets),
                     "count": count,
                     "percentage": (count / len(records)) * 100 if records else 0,
                 }

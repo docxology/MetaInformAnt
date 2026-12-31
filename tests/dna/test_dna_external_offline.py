@@ -67,9 +67,9 @@ def test_cai_rejects_sequence_length_not_multiple_of_three() -> None:
 
 
 def test_cai_output_pinned() -> None:
-    """CAI values are pinned so the O(1) synonymous-frequency refactor stays exact."""
-    assert codon.cai("ATGGCCATTGTAATGGGCC" * 3) == pytest.approx(0.9858965833364024)
-    assert codon.cai("ATGGCTATGGCTATGGCT") == pytest.approx(0.9517476831808721)
+    """CAI values are pinned so the O(1) synonymous-frequency geometric mean stays exact."""
+    assert codon.cai("ATGGCCATTGTAATGGGCC" * 3) == pytest.approx(0.7114317756124128)
+    assert codon.cai("ATGGCTATGGCTATGGCT") == pytest.approx(0.7385489458759964)
 
 
 def test_calculate_enc_uses_input_sequence() -> None:

@@ -156,9 +156,10 @@ def filter_variants_by_maf(vcf_data: Dict[str, Any], min_maf: float = 0.01) -> D
     """Filter variants by minor allele frequency.
 
     The minor allele frequency is computed from called genotypes only; samples
-    with missing genotypes ('./.') are excluded from the denominator. For a
-    biallelic site MAF equals min(alt_af, 1 - alt_af), so a fully homozygous
-    alternate variant has MAF 0.0.
+    with missing genotypes ('./.' or '.|.') are excluded from the denominator.
+    Phased ('|') and unphased ('/') genotypes are both parsed. For a biallelic
+    site MAF equals min(alt_af, 1 - alt_af), so a fully homozygous alternate
+    variant has MAF 0.0.
 
     Args:
         vcf_data: Parsed VCF data
@@ -176,10 +177,10 @@ def filter_variants_by_maf(vcf_data: Dict[str, Any], min_maf: float = 0.01) -> D
 
         for sample_data in variant["samples"].values():
             if "GT" in sample_data:
-                gt = sample_data["GT"]
+                gt = sample_data["GT"].replace("|", "/")
                 if gt not in [".", "./."]:
                     n_called += 1
-                    # Parse genotype (e.g., "0/1", "1/1")
+                    # Parse genotype (e.g., "0/1", "1/1", "0|1", "1|1")
                     alleles = []
                     for allele in gt.split("/"):
                         try:
@@ -451,7 +452,7 @@ def calculate_allele_frequency(vcf_data: Dict[str, Any], variant_index: int) -> 
     # Count alleles in samples
     for sample_data in variant["samples"].values():
         if "GT" in sample_data:
-            gt = sample_data["GT"]
+            gt = sample_data["GT"].replace("|", "/")
             if gt not in [".", "./."]:
                 alleles = gt.split("/")
                 for allele_str in alleles:

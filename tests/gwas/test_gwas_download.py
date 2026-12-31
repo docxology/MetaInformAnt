@@ -28,7 +28,7 @@ def test_download_reference_genome_real_or_graceful_failure(tmp_path: Path) -> N
             timeout=10,
         )
         api_accessible = response.status_code in (200, 302, 404)
-    except requests.RequestException, requests.Timeout:
+    except requests.RequestException:
         api_accessible = False
 
     dest_dir = tmp_path / "genome"
@@ -40,62 +40,51 @@ def test_download_reference_genome_real_or_graceful_failure(tmp_path: Path) -> N
         def timeout_handler(signum, frame):
             raise TimeoutError("Genome download timed out")
 
-        signal.signal(signal.SIGALRM, timeout_handler)
+        previous_handler = signal.signal(signal.SIGALRM, timeout_handler)
         signal.alarm(30)
 
         try:
-            result = download_reference_genome(
-                accession="GCF_000001405.40",
-                dest_dir=dest_dir,
-                include=["genome"],
-            )
-            assert result["status"] in ["success", "failed"]
-            assert result["accession"] == "GCF_000001405.40"
+            result = download_reference_genome("GCF_000001405.40", dest_dir)
+            assert isinstance(result, Path)
+            assert result.is_dir()
+            assert result == dest_dir / "GCF_000001405.40"
         except TimeoutError:
             # Timeout is a valid outcome — the download started but was slow
             pass
         finally:
             signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous_handler)
     else:
-        # API is down — verify graceful error handling (no crash)
-        try:
-            result = download_reference_genome(
-                accession="GCF_000001405.40",
-                dest_dir=dest_dir,
-                include=["genome"],
-            )
-            # If it returns at all, it should report failure status
-            assert result["status"] == "failed"
-        except requests.RequestException, OSError, Exception:
-            # Network/download error is the expected behavior when API is down
-            pass
+        # API is down — the function reports the failure instead of returning an empty directory
+        with pytest.raises(RuntimeError, match="All genome download methods failed"):
+            download_reference_genome("GCF_000001405.40", dest_dir)
 
 
 def test_download_variant_data_unsupported_source(tmp_path: Path) -> None:
     """Test variant download with invalid study accession."""
     dest_dir = tmp_path / "variants"
-    # Function takes study_accession and output_dir; an invalid accession
-    # will trigger an API error (requests.RequestException) during download
-    try:
-        result = download_variant_data(
+    with pytest.raises(ValueError, match="Invalid GWAS Catalog study accession"):
+        download_variant_data(
             study_accession="INVALID_STUDY",
             output_dir=dest_dir,
+            data_type="summary_stats",
         )
-        # If it somehow returns, it should be a Path
-        assert isinstance(result, Path)
-    except ValueError, Exception:
-        pass  # Expected - API call fails for invalid accession
+    assert not dest_dir.exists()
 
 
-def test_download_variant_data_missing_dest(tmp_path: Path) -> None:
-    """Test variant download without valid output directory."""
-    try:
-        download_variant_data(
-            study_accession="GCST000001",
-            output_dir="/nonexistent/path/that/cannot/be/created\0invalid",
-        )
-    except ValueError, OSError, Exception:
-        pass  # Expected - invalid path or API failure
+def test_download_variant_data_missing_dest() -> None:
+    """Test variant summary output rejects a NUL destination path.
+
+    ``download_variant_data`` fetches catalog pages before creating its output
+    directory, so the destination-path handling it relies on is exercised
+    through the real ``write_summary_stats_table`` helper without network or
+    test doubles.
+    """
+    from metainformant.gwas.data.download import write_summary_stats_table
+
+    invalid_output = Path("/nonexistent/path/that/cannot/be/created\0invalid")
+    with pytest.raises(ValueError, match="embedded null"):
+        write_summary_stats_table(invalid_output / "GCST000001_summary_stats.tsv", [])
 
 
 def test_extract_variant_regions_bcftools_unavailable(tmp_path: Path) -> None:

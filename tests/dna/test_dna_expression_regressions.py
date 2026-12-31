@@ -1,6 +1,6 @@
 """Regression tests for dna.expression fixes (R4_DNA lane, 2026-09-01).
 
-Covers three verified bugs:
+Covers verified bugs:
 1. translation.translate / translate_dna ignored the ``genetic_code``
    parameter (always used the standard table).
 2. translation.optimize_codons compared DNA input codons against the
@@ -8,9 +8,14 @@ Covers three verified bugs:
    and treated missing target usages as frequency 1.0 (making the target
    profile meaningless) instead of leaving unstated codons unchanged.
 3. codon.back_translate returned RNA codons despite a DNA docstring.
+4. codon.GENETIC_CODE mapped the four alanine codons (GCN) to glycine.
+5. codon.cai raised the arithmetic mean of weights to 1/L instead of using
+   the geometric mean.
 """
 
 from __future__ import annotations
+
+import pytest
 
 from metainformant.dna.expression import codon, translation
 
@@ -72,3 +77,29 @@ def test_codon_back_translate_accepts_dna_preferences() -> None:
 
 def test_codon_back_translate_unknown_residue() -> None:
     assert codon.back_translate("X") == "NNN"
+
+
+def test_codon_genetic_code_matches_standard_table() -> None:
+    """Every codon uses the standard genetic code; GCN is alanine, not glycine (#266)."""
+    standard = {rna.replace("U", "T"): aa for rna, aa in translation.GENETIC_CODE.items()}
+    assert codon.GENETIC_CODE == standard
+    assert {c for c, aa in codon.GENETIC_CODE.items() if aa == "A"} == {"GCT", "GCC", "GCA", "GCG"}
+    assert {c for c, aa in codon.GENETIC_CODE.items() if aa == "G"} == {"GGT", "GGC", "GGA", "GGG"}
+
+
+def test_codon_synonymous_and_optimization_preserve_alanine() -> None:
+    assert set(codon.synonymous_codons("A")) == {"GCT", "GCC", "GCA", "GCG"}
+    assert set(codon.synonymous_codons("G")) == {"GGT", "GGC", "GGA", "GGG"}
+    optimized = codon.optimize_codons("ATGGCTGCT", {"GGT": 1.0})
+    assert translation.translate_dna(optimized) == "MAA"
+    assert optimized != "ATGGGTGGT"
+
+
+def test_codon_cai_is_geometric_mean_of_relative_weights() -> None:
+    """codon.cai is the geometric mean, not the arithmetic mean raised to 1/L (#267)."""
+    reference = {"GCT": 1.0, "GCC": 0.5, "GCA": 0.25, "GCG": 0.1}
+    assert codon.cai("GCA" * 6, reference) == pytest.approx(0.25)
+    assert codon.cai("GCC" * 6, reference) == pytest.approx(0.5)
+    assert codon.cai("GCT" * 6, reference) == pytest.approx(1.0)
+    assert codon.cai("GCT" * 3 + "GCA" * 3, reference) == pytest.approx(0.5)
+    assert codon.cai("GGG", reference) == 0.0
