@@ -25,16 +25,21 @@ env:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       # The repository's .python-version selects 3.14; UV_PYTHON keeps the uv
       # commands in this job on the matrix interpreter.
       UV_PYTHON: ${{ matrix.python-version }}
     strategy:
       matrix:
-        python-version: ["3.14", "3.15"]
+        python-version: ${{ github.event_name == 'pull_request' && fromJSON('["3.14"]') || fromJSON('["3.14", "3.15"]') }}
 
     steps:
     - name: Checkout code
@@ -106,6 +111,7 @@ jobs:
 
   build-validation:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: build
     steps:
     - name: Checkout code
@@ -158,6 +164,7 @@ jobs:
 
   summary:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [build, build-validation]
     if: always()
     steps:
