@@ -85,16 +85,23 @@ Reduce thread count in scripts (use -t 4 instead of -t 8)
 
 ## Next Steps
 
-After installation, verify with:
+Run the tracked commands from the repository root. Download the Apis mellifera
+reads with the preparation helper:
 ```bash
-bash scripts/check_tools.sh
+bash scripts/gwas/preparation/download_genome_scale_data.sh
 ```
+The helper writes FASTQs to `data/raw/sra` under the repository root by default.
+Set `METAINFORMANT_SRA_DIR` to change the output directory, or
+`METAINFORMANT_WORK_DIR` to relocate the work tree. It requires `fasterq-dump`
+from the NCBI SRA Toolkit.
 
-Then proceed with genome-scale workflow:
+Then run the genome-scale pipeline, which checks for BWA, SAMtools and bcftools:
 ```bash
-bash scripts/download_genome_scale_data.sh  # Already running
-bash scripts/align_samples.sh
-bash scripts/call_variants.sh
+uv run python scripts/gwas/pipelines/run_genome_scale_gwas.py --config config/gwas/gwas_amellifera.yaml --skip-download
+```
+The species wrapper is also available:
+```bash
+uv run python scripts/gwas/run_amellifera_gwas.py --config config/gwas/gwas_amellifera.yaml --output output/gwas/amellifera
 ```
 
 

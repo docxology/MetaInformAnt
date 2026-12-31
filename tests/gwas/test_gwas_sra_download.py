@@ -6,6 +6,7 @@ Tests use real subprocess calls to check SRA tools availability.
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -17,6 +18,14 @@ from metainformant.gwas.data.sra_download import (
     download_sra_run,
     search_sra_for_organism,
 )
+
+
+def _ncbi_email() -> str:
+    """Return the configured NCBI contact or skip live network tests."""
+    email = os.environ.get("NCBI_EMAIL", "").strip()
+    if not email:
+        pytest.skip("Set NCBI_EMAIL to run live SRA network tests")
+    return email
 
 
 class TestCheckSRAToolsAvailable:
@@ -48,56 +57,23 @@ class TestDownloadSRARun:
         reason="SRA Toolkit not available - real implementation requires fasterq-dump or fastq-dump",
     )
     def test_download_sra_run_requires_tools(self, tmp_path: Path):
-        """Test that download requires SRA tools to be available.
+        """Test that the real download returns the run directory.
 
         This test verifies the function structure but will skip if
         SRA tools are not available on the system.
         """
-        # Check if SRA tools are available
-        import shutil
-
-        sra_tools = ["fasterq-dump", "prefetch", "fastq-dump"]
-        available_tools = [tool for tool in sra_tools if shutil.which(tool)]
-
-        if not available_tools:
-            pytest.skip("SRA toolkit not available (none of fasterq-dump, prefetch, fastq-dump found)")
-
-        # Small test accession - may or may not exist
-        # This tests the function interface, not actual download
-        # Use a very short timeout to avoid hanging on real downloads
         try:
-            result = download_sra_run(
-                "SRR000001",  # Example accession
-                tmp_path,
-                use_fasterq=True,
-                threads=1,
-                timeout=5,  # Very short timeout for testing
-            )
-            # If it succeeds, verify structure
-            assert isinstance(result, dict)
-        except Exception:
-            # Expected if tools unavailable or accession invalid
-            # This documents real behavior
-            pass
+            result = download_sra_run("SRR000001", tmp_path, threads=1)
+        except RuntimeError as exc:
+            pytest.skip(f"SRA download unavailable: {exc}")
+        assert isinstance(result, Path)
+        assert result == tmp_path / "SRR000001"
 
-    @pytest.mark.network
-    @pytest.mark.external_tool
     def test_download_sra_run_invalid_accession(self, tmp_path: Path):
-        """Test behavior with invalid accession.
-
-        Uses real implementation - may fail or skip depending on tool availability.
-        """
-        if not check_sra_tools_available():
-            pytest.skip("SRA Toolkit not available - real implementation requires tools")
-
-        # Test with clearly invalid accession
-        try:
-            result = download_sra_run("INVALID_ACCESSION", tmp_path)
-            # If it doesn't raise, check result structure
-            assert isinstance(result, dict)
-        except Exception:
-            # Expected behavior for invalid accession
-            pass
+        """Invalid accessions are rejected before tools, files or network are touched."""
+        with pytest.raises(ValueError, match="Invalid SRA run accession"):
+            download_sra_run("INVALID_ACCESSION", tmp_path)
+        assert not (tmp_path / "INVALID_ACCESSION").exists()
 
 
 class TestDownloadSRAProject:
@@ -110,16 +86,11 @@ class TestDownloadSRAProject:
     @pytest.mark.network
     @pytest.mark.external_tool
     def test_download_sra_project_requires_tools(self, tmp_path: Path):
-        """Test project download interface.
-
-        Verifies function structure without requiring actual download.
-        """
-        try:
-            result = download_sra_project("SRP000001", tmp_path, max_runs=1)  # Example project  # Limit for testing
-            assert isinstance(result, dict)
-        except Exception:
-            # Expected if tools unavailable or project invalid
-            pass
+        """Test project download returns a list of run directories."""
+        email = _ncbi_email()
+        result = download_sra_project("SRP000001", tmp_path, threads=1, email=email)
+        assert isinstance(result, list)
+        assert all(isinstance(path, Path) for path in result)
 
 
 class TestSearchSRAForOrganism:
@@ -132,27 +103,28 @@ class TestSearchSRAForOrganism:
 
         Tests function structure - actual search requires network access.
         """
-        # Test with a real organism name
+        email = _ncbi_email()
         try:
-            results = search_sra_for_organism("Homo sapiens", max_results=5)
-            # If search succeeds, verify structure
-            assert isinstance(results, list)
-            # Results should be dictionaries with SRA metadata
-            if results:
-                assert isinstance(results[0], dict)
-        except Exception:
-            # Expected if network unavailable or API issues
-            # This documents real failure modes
-            pass
+            results = search_sra_for_organism("Homo sapiens", max_results=5, email=email)
+        except ImportError as exc:
+            pytest.skip(f"biopython unavailable: {exc}")
+        except RuntimeError as exc:
+            pytest.skip(f"NCBI SRA search unavailable: {exc}")
+        assert isinstance(results, list)
+        # Results should be dictionaries with SRA metadata
+        if results:
+            assert isinstance(results[0], dict)
 
     @pytest.mark.network
     @pytest.mark.external_tool
     def test_search_sra_empty_results(self):
         """Test search with organism that may have no results."""
+        email = _ncbi_email()
         try:
-            results = search_sra_for_organism("NonexistentSpecies123", max_results=5)
-            # Should return empty list, not error
-            assert isinstance(results, list)
-        except Exception:
-            # Network or API errors are acceptable
-            pass
+            results = search_sra_for_organism("NonexistentSpecies123", max_results=5, email=email)
+        except ImportError as exc:
+            pytest.skip(f"biopython unavailable: {exc}")
+        except RuntimeError as exc:
+            pytest.skip(f"NCBI SRA search unavailable: {exc}")
+        # Should return a list, not raise.
+        assert isinstance(results, list)

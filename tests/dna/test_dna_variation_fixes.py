@@ -51,6 +51,49 @@ class TestFilterVariantsByMaf:
         result = variants.filter_variants_by_maf(vcf, min_maf=0.01)
         assert result["variants"] == []
 
+    def test_phased_heterozygous_variant_kept_with_maf_half(self) -> None:
+        vcf = {"variants": [make_variant(samples={"s1": {"GT": "0|1"}, "s2": {"GT": "0|1"}})]}
+        result = variants.filter_variants_by_maf(vcf, min_maf=0.5)
+        assert len(result["variants"]) == 1
+        result = variants.filter_variants_by_maf(vcf, min_maf=0.51)
+        assert result["variants"] == []
+
+    def test_phased_homozygous_alt_has_maf_zero_and_is_filtered(self) -> None:
+        vcf = {"variants": [make_variant(samples={"s1": {"GT": "1|1"}, "s2": {"GT": "1|1"}})]}
+        result = variants.filter_variants_by_maf(vcf, min_maf=0.01)
+        assert result["variants"] == []
+
+    def test_phased_missing_genotype_excluded_from_denominator(self) -> None:
+        vcf = {"variants": [make_variant(samples={"s1": {"GT": "0|1"}, "s2": {"GT": ".|."}})]}
+        result = variants.filter_variants_by_maf(vcf, min_maf=0.5)
+        assert len(result["variants"]) == 1
+
+
+class TestCalculateAlleleFrequency:
+    def test_phased_genotypes_count_alleles(self) -> None:
+        vcf = {
+            "variants": [
+                make_variant(
+                    ref="A",
+                    alt=("G",),
+                    samples={"s1": {"GT": "0|1"}, "s2": {"GT": "0|1"}},
+                )
+            ]
+        }
+        assert variants.calculate_allele_frequency(vcf, 0) == {"A": 0.5, "G": 0.5}
+
+    def test_phased_missing_genotype_is_ignored(self) -> None:
+        vcf = {
+            "variants": [
+                make_variant(
+                    ref="A",
+                    alt=("G",),
+                    samples={"s1": {"GT": "1|1"}, "s2": {"GT": ".|."}},
+                )
+            ]
+        }
+        assert variants.calculate_allele_frequency(vcf, 0) == {"A": 0.0, "G": 1.0}
+
 
 class TestAnnotateVariants:
     def test_input_vcf_data_not_mutated(self) -> None:

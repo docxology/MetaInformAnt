@@ -17,6 +17,7 @@ import pytest
 from metainformant.eqtl.workflow.variant_calling import (
     check_tools,
     decompress_if_needed,
+    download_fastq,
     find_completed_samples,
     find_reference_genome,
 )
@@ -87,6 +88,33 @@ class TestDecompressIfNeeded:
         out = decompress_if_needed(gz)
         assert out == existing
         assert out.read_text() == "old"
+
+
+class TestDownloadFastqLocalReuse:
+    def test_existing_fastqs_match_exact_accession_not_prefix(self, tmp_path: Path):
+        out_dir = tmp_path / "out"
+        out_dir.mkdir()
+        wanted = [out_dir / "SRR123456_1.fastq.gz", out_dir / "SRR123456_2.fastq.gz"]
+        longer = [out_dir / "SRR1234567_1.fastq.gz", out_dir / "SRR1234567_2.fastq.gz"]
+        for path in [*wanted, *longer]:
+            path.write_bytes(b"\x1f\x8b")
+        assert download_fastq("SRR123456", out_dir) == wanted
+
+    def test_local_amalgkit_reuse_matches_exact_accession_not_prefix(self, tmp_path: Path):
+        amalgkit = tmp_path / "amalgkit"
+        fq_dir = amalgkit / "amellifera" / "fastq"
+        fq_dir.mkdir(parents=True)
+        sources = [fq_dir / "SRR123456_1.fastq.gz", fq_dir / "SRR123456_2.fastq.gz"]
+        longer = fq_dir / "SRR1234567_1.fastq.gz"
+        for path in [*sources, longer]:
+            path.write_bytes(b"\x1f\x8b")
+        out_dir = tmp_path / "out"
+
+        linked = download_fastq("SRR123456", out_dir, species="amellifera", amalgkit_output=amalgkit)
+
+        assert [path.name for path in linked] == ["SRR123456_1.fastq.gz", "SRR123456_2.fastq.gz"]
+        assert all(path.is_symlink() and path.resolve() == source.resolve() for path, source in zip(linked, sources))
+        assert not (out_dir / longer.name).exists()
 
 
 @pytest.mark.skipif(shutil.which("hisat2-build") is None, reason="hisat2-build not installed")

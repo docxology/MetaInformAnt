@@ -6,6 +6,7 @@ adaptation index (CAI), and performing codon optimization for heterologous expre
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Optional
 
 # Standard genetic code (NCBI translation table 1)
@@ -62,10 +63,10 @@ GENETIC_CODE = {
     "GTC": "V",
     "GTA": "V",
     "GTG": "V",
-    "GCT": "G",
-    "GCC": "G",
-    "GCA": "G",
-    "GCG": "G",
+    "GCT": "A",
+    "GCC": "A",
+    "GCA": "A",
+    "GCG": "A",
     "GAT": "D",
     "GAC": "D",
     "GAA": "E",
@@ -133,7 +134,9 @@ def cai(sequence: str, reference_usage: Optional[Dict[str, float]] = None) -> fl
     """Calculate Codon Adaptation Index (CAI) for a sequence.
 
     CAI measures how well codon usage matches a reference set (typically
-    highly expressed genes).
+    highly expressed genes) as the geometric mean of each sense codon's
+    relative adaptiveness (its reference frequency divided by the maximum
+    frequency among synonymous codons).
 
     Args:
         sequence: DNA sequence
@@ -180,9 +183,13 @@ def cai(sequence: str, reference_usage: Optional[Dict[str, float]] = None) -> fl
             max_freq = max_synonymous.get(codon, 0.0)
 
             if max_freq > 0:
-                cai_values.append(ref_freq / max_freq)
+                weight = ref_freq / max_freq
+                if weight > 0:
+                    cai_values.append(weight)
 
-    return (sum(cai_values) / len(cai_values)) ** (1.0 / len(cai_values)) if cai_values else 0.0
+    if not cai_values:
+        return 0.0
+    return math.exp(sum(math.log(weight) for weight in cai_values) / len(cai_values))
 
 
 def _get_default_reference_usage() -> Dict[str, float]:

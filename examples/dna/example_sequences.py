@@ -53,6 +53,28 @@ sequences.find_start_codons = getattr(seq_core, "find_start_codons", None)
 sequences.find_stop_codons = getattr(seq_core, "find_stop_codons", None)
 
 
+def _compute_complementarity(loaded_sequences, score_fn):
+    """Compute pairwise complementarity scores for equal-length sequences only."""
+    complementarity_scores = {}
+    high_complementarity = []
+
+    seq_ids = list(loaded_sequences.keys())
+    for i, seq_id1 in enumerate(seq_ids):
+        for seq_id2 in seq_ids[i + 1 :]:
+            seq1 = loaded_sequences[seq_id1]
+            seq2 = loaded_sequences[seq_id2]
+
+            # Only calculate complementarity for sequences of equal length
+            score = score_fn(seq1, seq2) if len(seq1) == len(seq2) else None
+            complementarity_scores[f"{seq_id1}_vs_{seq_id2}"] = score
+
+            # Only show high complementarity scores for comparable sequences
+            if score is not None and score > 0.5:
+                high_complementarity.append((seq_id1, seq_id2, score))
+
+    return complementarity_scores, high_complementarity
+
+
 def main():
     """Demonstrate DNA sequence processing basics."""
     # Setup output directory
@@ -229,24 +251,11 @@ def main():
     # 8. Sequence complementarity
     print("\n8. Sequence complementarity analysis...")
 
-    complementarity_scores = {}
-
-    seq_ids = list(loaded_sequences.keys())
-    for i, seq_id1 in enumerate(seq_ids):
-        for seq_id2 in seq_ids[i + 1 :]:
-            seq1 = loaded_sequences[seq_id1]
-            seq2 = loaded_sequences[seq_id2]
-
-            # Only calculate complementarity for sequences of equal length
-            if len(seq1) == len(seq2):
-                score = sequences.dna_complementarity_score(seq1, seq2)
-                complementarity_scores[f"{seq_id1}_vs_{seq_id2}"] = score
-            else:
-                complementarity_scores[f"{seq_id1}_vs_{seq_id2}"] = None
-
-            # Only show high complementarity scores for comparable sequences
-            if score is not None and score > 0.5:
-                print(f"  {seq_id1} vs {seq_id2}: complementarity = {score:.3f}")
+    complementarity_scores, high_complementarity = _compute_complementarity(
+        loaded_sequences, sequences.dna_complementarity_score
+    )
+    for seq_id1, seq_id2, score in high_complementarity:
+        print(f"  {seq_id1} vs {seq_id2}: complementarity = {score:.3f}")
 
     # 9. Create comprehensive analysis summary
     print("\n9. Creating comprehensive analysis summary...")

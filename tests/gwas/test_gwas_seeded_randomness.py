@@ -110,6 +110,17 @@ class TestCalculateLdDecay:
         occupied = [m for m in means if m > 0.0]
         assert occupied[0] > occupied[-1]
 
+    def test_perfectly_correlated_pair_has_r_squared_one_for_small_samples(self) -> None:
+        """Covariance and variance must use the same normalization; 4 samples previously inflated r^2 to 16/9."""
+        genotypes = [[0, 1, 2, 1], [0, 1, 2, 1]]
+        variants = [{"chrom": "chr1", "pos": 100}, {"chrom": "chr1", "pos": 200}]
+
+        result = calculate_ld_decay(genotypes, variants, max_distance=1000, bins=2, seed=42)
+
+        assert result["n_pairs"] == 1
+        assert result["r2_means"][0] == pytest.approx(1.0)
+        assert all(0.0 <= mean <= 1.0 for mean in result["r2_means"])
+
 
 # ---------------------------------------------------------------------------
 # ld_decay.ld_decay_plot
