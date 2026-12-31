@@ -4,10 +4,17 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 5 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 
 jobs:
   manuscript:
@@ -21,8 +28,11 @@ jobs:
     env:
       UV_PYTHON: ${{ matrix.python }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
       - name: Install locked fast test environment
         run: uv sync --frozen --group test-fast
       - name: Validate manuscript and API sources
@@ -35,7 +45,7 @@ jobs:
           uv run --no-sync python scripts/core_docs_cross_check.py --strict
           git diff --exit-code -- docs/core/CROSS_CHECK_REPORT.md
       - name: Install local preview tools
-        if: matrix.python == '3.14'
+        if: matrix.python == '3.14' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-heavy'))
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pandoc poppler-utils texlive-xetex texlive-fonts-recommended lmodern
@@ -47,7 +57,7 @@ jobs:
             tests/scripts/test_generate_core_api_reference.py \
             tests/infrastructure/test_cli.py::test_version_matches_project_metadata
       - name: Render and verify the ant paper
-        if: matrix.python == '3.14'
+        if: matrix.python == '3.14' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-heavy'))
         run: |
           uv run --no-sync python -m pytest -q projects/ant_biology/tests/test_paper.py
           uv run --no-sync python projects/ant_biology/paper.py
