@@ -5,7 +5,7 @@ Machine learning for biological data: classification, regression, dimensionality
 
 ## Dependencies
 - **Required**: `core`
-- **Optional**: `scikit-learn`, `xgboost`, `lightgbm`
+- **Optional**: `scikit-learn`, `xgboost`
 
 ## Source Structure
 ```
@@ -24,7 +24,7 @@ src/metainformant/ml/
 ## Package Management
 
 - **ALWAYS use `uv`** for all Python package management and environment operations
-- Install optional dependencies: `uv add scikit-learn xgboost lightgbm`
+- Install optional dependencies: `uv add scikit-learn xgboost`
 - Use `uv run` to execute commands: `uv run pytest`
 - **NEVER use `pip` directly**
 

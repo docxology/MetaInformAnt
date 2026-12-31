@@ -73,7 +73,6 @@ ml = [
     "optuna>=3.4.0",  # Hyperparameter optimization
     "joblib>=1.3.0",  # Parallel processing
     "xgboost>=2.0.0",  # Gradient boosting
-    "lightgbm>=4.1.0",  # Light gradient boosting
 ]
 
 # Network analysis

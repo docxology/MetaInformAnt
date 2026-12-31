@@ -249,7 +249,7 @@ src/metainformant/<module>/
 - Core dependencies (numpy, pandas, matplotlib, biopython, scipy, requests, pyyaml, networkx, scikit-learn, statsmodels, seaborn, psutil, rich) are always installed.
 - Optional dependencies should be declared in `[project.optional-dependencies]` in `pyproject.toml`:
   - `scientific` – heavy numeric packages (numba, umap-learn, scanpy, anndata)
-  - `ml` – ML stacks (optuna, xgboost, lightgbm)
+  - `ml` – ML stacks (optuna, xgboost)
   - `networks` – graph analysis (python-louvain, cdlib)
   - `singlecell` – single-cell analysis packages
   - `visualization` – extra plotting (plotly, bokeh, altair, graphviz)
