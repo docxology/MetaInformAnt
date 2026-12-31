@@ -570,8 +570,9 @@ class FastqRecord:
         Returns:
             New FastqRecord with trimmed sequence
         """
-        # Find first position from end with quality >= min_quality
-        trim_pos = len(self.quality_scores)
+        # Find first position from end with quality >= min_quality. If no base
+        # qualifies, trim_pos stays 0 and the whole read is trimmed away.
+        trim_pos = 0
         for i in range(len(self.quality_scores) - 1, -1, -1):
             if self.quality_scores[i] >= min_quality:
                 trim_pos = i + 1
