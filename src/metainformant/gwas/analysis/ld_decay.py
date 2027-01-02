@@ -128,6 +128,16 @@ def compute_ld_decay(
         }
 
     max_d = max(d for d, _ in pairs)
+    if max_d == 0:
+        # Every pair sits at the same position, so there is no distance axis
+        # to bin over and no decay to estimate.
+        r2_all = [r2 for _, r2 in pairs]
+        return {
+            "pairs": pairs,
+            "binned": [(0.0, sum(r2_all) / len(r2_all), len(r2_all))],
+            "r2_half_distance_bp": None,
+            "n_pairs_computed": len(pairs),
+        }
     n_bins = 20
     bin_width = max_d / n_bins
     bins: Dict[int, List[float]] = defaultdict(list)

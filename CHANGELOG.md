@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Remove the unused optional `lightgbm` dependency from the `ml` extra and
+  refresh `uv.lock` to drop `lightgbm 4.7.0`, which has no patched release for
+  GHSA-fhjh-xqqj-cjf5. No tracked code imports lightgbm.
+
 ### Changed
 
 - Raised the blocking full-package coverage floor from 74.90% to 75.90% with the hosted receipt from Test Suite run 40594851520 (75.91%) and recorded the incremental ratchet plan in `docs/COVERAGE_RATCHET.md`.

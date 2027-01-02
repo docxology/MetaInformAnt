@@ -540,12 +540,12 @@ def calculate_ld_decay(
         g_i = G[i]
         g_j = G[j]
 
-        cov = np.cov(g_i, g_j)[0, 1]  # noqa: F821
+        cov = np.cov(g_i, g_j, bias=True)[0, 1]  # noqa: F821
         var_i = np.var(g_i)  # noqa: F821
         var_j = np.var(g_j)  # noqa: F821
 
         if var_i > 0 and var_j > 0:
-            r2 = (cov**2) / (var_i * var_j)
+            r2 = float(np.clip((cov**2) / (var_i * var_j), 0.0, 1.0))  # noqa: F821
             r2_vals.append(r2)
             distances.append(dist)
 

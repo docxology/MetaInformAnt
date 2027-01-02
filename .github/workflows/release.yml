@@ -14,6 +14,7 @@ permissions:
 jobs:
   release-validation:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       version: ${{ steps.get_version.outputs.version }}
       target: ${{ steps.get_version.outputs.target }}
@@ -36,6 +37,7 @@ jobs:
 
   build-release:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     needs: release-validation
 
     steps:
@@ -82,6 +84,7 @@ jobs:
 
   build-docs:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     needs: release-validation
 
     steps:

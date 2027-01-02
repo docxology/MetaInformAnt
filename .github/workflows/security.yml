@@ -13,6 +13,10 @@ env:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   security-checks:
     # BLOCKING GATE: this job must pass before merge. Failures are resolved
@@ -20,6 +24,7 @@ jobs:
     # scripts/package/security_baseline.txt documenting the accepted finding.
     name: Blocking security and dependency checks
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

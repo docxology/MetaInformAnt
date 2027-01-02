@@ -254,6 +254,43 @@ class TestAdapterContent:
         adapters_result = result["adapters"]
         assert len(adapters_result) >= 1
 
+    def test_adapter_at_base_zero_is_detected_at_zero_percent(self):
+        """The 0% sample starts at base 0, not base 1."""
+        reads = [_make_record("read1", "AGATCGGAAGAGATCG", "IIIIIIIIIIIIIIII")]
+        result = adapter_content(reads, adapters=["AGATCGGAAGAG"])
+
+        positions = result["adapters"]["adapter_1"]["positions"]
+        at_zero = next(p for p in positions if p["position"] == 0)
+        assert at_zero["base_offsets"] == [0]
+        assert at_zero["count"] == 1
+        assert at_zero["percentage"] == 100.0
+
+    def test_offsets_use_each_read_length_not_the_longest_read(self):
+        """A 50% sample uses 50% of each read, not 50% of the longest read."""
+        adapter = "AGATCGGAAGAG"
+        reads = [
+            _make_record("short", "A" * 12 + adapter, "I" * 24),
+            _make_record("long", "C" * 120, "I" * 120),
+        ]
+        result = adapter_content(reads, adapters=[adapter])
+
+        positions = result["adapters"]["adapter_1"]["positions"]
+        at_half = next(p for p in positions if p["position"] == 50)
+        assert at_half["base_offsets"] == [12, 60]
+        assert at_half["count"] == 1
+        assert at_half["percentage"] == 50.0
+
+    def test_sliding_match_finds_adapter_not_aligned_to_sample_offset(self):
+        """An adapter starting after the sampled offset is found by a sliding search."""
+        adapter = "AGATCGGAAGAG"
+        reads = [_make_record("read1", "A" * 12 + adapter + "T" * 12, "I" * 36)]
+        result = adapter_content(reads, adapters=[adapter])
+
+        positions = result["adapters"]["adapter_1"]["positions"]
+        at_twenty = next(p for p in positions if p["position"] == 20)
+        assert at_twenty["base_offsets"] == [7]
+        assert at_twenty["count"] == 1
+
 
 class TestOverrepresentedSequences:
     """Test overrepresented sequence detection."""

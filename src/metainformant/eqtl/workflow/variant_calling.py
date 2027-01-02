@@ -171,6 +171,22 @@ def build_hisat2_index(genome_fasta: Path, output_dir: Path, threads: int = 4) -
     return index_prefix
 
 
+def _sample_fastqs(directory: Path, srr_id: str) -> list[Path]:
+    """FASTQs in ``directory`` whose accession token is exactly ``srr_id``.
+
+    A ``{srr_id}*.fastq.gz`` glob also matches longer accessions that start
+    with ``srr_id`` (for example ``SRR1234567`` for ``SRR123456``). Accept only
+    ``<srr_id>.fastq.gz`` and ``<srr_id>_*.fastq.gz``.
+    """
+    exact_name = f"{srr_id}.fastq.gz"
+    prefix = f"{srr_id}_"
+    return sorted(
+        path
+        for path in directory.glob("*.fastq.gz")
+        if path.name == exact_name or path.name.startswith(prefix)
+    )
+
+
 def download_fastq(
     srr_id: str,
     output_dir: Path,
@@ -194,7 +210,7 @@ def download_fastq(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Check if FASTQs already exist in our output
-    existing = sorted(output_dir.glob(f"{srr_id}*.fastq.gz"))
+    existing = _sample_fastqs(output_dir, srr_id)
     if existing:
         logger.info(f"FASTQs already present for {srr_id}: {len(existing)} files")
         return existing
@@ -202,7 +218,7 @@ def download_fastq(
     # Check if FASTQs are available locally from amalgkit
     if species and amalgkit_output is not None:
         amalgkit_fastq_dir = amalgkit_output / species / "fastq"
-        local_fqs = sorted(amalgkit_fastq_dir.glob(f"{srr_id}*.fastq.gz"))
+        local_fqs = _sample_fastqs(amalgkit_fastq_dir, srr_id)
         if local_fqs:
             logger.info(f"Reusing {len(local_fqs)} local amalgkit FASTQ(s) for {srr_id}")
             linked = []

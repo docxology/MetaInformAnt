@@ -140,11 +140,12 @@ max_adapter = max(
 print(f"Max adapter content: {max_adapter:.2f}%")
 print(f"Adapters checked: {len(adapter_data['adapters'])}")
 
-# Position-wise adapter content ("position" is a percentage of read length)
+# Position-wise adapter content: "position" is the sampling percentage of each
+# read's length, and "base_offsets" lists the actual per-read base offsets used
 for name, adapter in adapter_data['adapters'].items():
     print(f"{name} ({adapter['adapter_sequence']}):")
     for p in adapter['positions']:
-        print(f"  {p['position']}% of read length: {p['percentage']:.2f}%")
+        print(f"  {p['position']}% of read length (base offsets {p['base_offsets']}): {p['percentage']:.2f}%")
 ```
 
 **Built-in Adapters** (`quality.io.fastq.ILLUMINA_ADAPTERS`, used when `adapters` is omitted):
