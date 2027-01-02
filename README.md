@@ -551,7 +551,7 @@ print(f"Nucleotide diversity: {nucleotide_diversity(seqs):.4f}")
 from metainformant.rna.engine.workflow import load_workflow_config, plan_workflow
 
 config = load_workflow_config(
-    "projects/hymenoptera_amalgkit/config/amalgkit/amalgkit_pogonomyrmex_barbatus.yaml"
+    "config/amalgkit/amalgkit_pogonomyrmex_barbatus.yaml"
 )
 for step_name, _params in plan_workflow(config):
     print(step_name)
@@ -591,7 +591,7 @@ uv run python scripts/gwas/run_amellifera_gwas.py --config config/gwas/gwas_amel
 from metainformant.core.utils.config import apply_env_overrides, load_mapping_from_file
 
 config = load_mapping_from_file(
-    "projects/hymenoptera_amalgkit/config/amalgkit/amalgkit_pogonomyrmex_barbatus.yaml"
+    "config/amalgkit/amalgkit_pogonomyrmex_barbatus.yaml"
 )
 config = apply_env_overrides(config, prefix="AMALGKIT")
 ```
